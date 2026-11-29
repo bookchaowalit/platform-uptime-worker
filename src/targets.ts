@@ -326,6 +326,13 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // First run expected Monday 2026-12-07 08:45 Asia/Bangkok (after the owner-approved install); since is set one
   // week earlier so a run that never starts alerts a day after that first run (since + 192 h), not a week later.
   { job: 'jobs-weekly-report', maxAgeHours: 192, since: '2026-11-30T01:45:00Z' },
+  // AI gateway fallback watch (platform-ai-gateway-api `fallback-watch` workflow, mode activity, jobs queue
+  // hourly at :12): 3 h = two missed runs plus an hour; an ok run refreshes every 2 h (KV budget);
+  // ok:false (status unreadable or Telegram refused) alerts at once. The fallback alert itself is its own Telegram.
+  { job: 'ai-fallback-watch', maxAgeHours: 3, refreshHours: 2, since: '2026-11-29T16:00:00Z' },
+  // Weekly Groq path probe (same workflow, mode probe, jobs queue Mondays 01:42 UTC). 8 days = one weekly run
+  // plus a day; ok:false (the fallback no longer answers) alerts at once, besides the workflow's own Telegram.
+  { job: 'ai-fallback-probe', maxAgeHours: 192, since: '2026-11-23T01:42:00Z' },
 ]);
 
 // Two cron triggers split the targets (by a hash of the name, so adding a target never moves the
