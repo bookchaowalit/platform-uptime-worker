@@ -197,6 +197,19 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   { job: 'recurring-gen', maxAgeHours: 26, since: '2026-11-29T10:00:00Z' },
   { job: 'habits-autogrant', maxAgeHours: 8 * 24, since: '2026-11-29T10:00:00Z' },
   { job: 'hiring-radar', maxAgeHours: 8 * 24, since: '2026-11-29T10:00:00Z' },
+  // GitHub workflows started by the jobs queue (platform-jobs-worker) that had no heartbeat: the queue alerts
+  // only when a dispatch fails, and a failed App-dispatched run emails nobody (2026-11-29 audit). Each
+  // workflow's last job `heartbeat` reports ok:false when any job failed or was cancelled.
+  // stripe-relay (platform-webhooks-worker, hourly :50): Stripe R2 → Kafka; ok refreshes every 2 h (KV).
+  { job: 'stripe-relay', maxAgeHours: 3, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-11-29T14:00:00Z' },
+  // org-hub-sync (platform-ops-cli, daily 02:00): one run plus two hours.
+  { job: 'org-hub-sync', maxAgeHours: 26, since: '2026-11-29T14:00:00Z' },
+  // Weekly Monday jobs: one missed week plus a day.
+  ...['data-lake-cloud-contract', 'free-cloud-e2e', 'polyglot-bench', 'mcp-catalog-refresh'].map((job) => ({
+    job,
+    maxAgeHours: 8 * 24,
+    since: '2026-11-29T14:00:00Z',
+  })),
   // Backlog sync (platform-empire Railway cron `backlog-sync`, hourly at :05, ADR-0006).
   // 3 h = two missed runs plus an hour.
   { job: 'backlog-sync', maxAgeHours: 3, failuresBeforeAlert: 2 },
