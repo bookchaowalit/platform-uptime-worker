@@ -82,9 +82,10 @@ const ALL_TARGETS: Target[] = [
   // Book Platform services (bookchaowalit-backend/platform-*), deployed 2026-10-29
   { name: 'communication-api', url: railway('communication-api-production', '/readyz'), group: 'own' },
   // media, data, workflow, commerce, logistics and developer were archived 2026-11-18 (SCALE-READINESS
-  // D2: no caller, Railway compute budget) and are not probed. The 2026-11-29 coverage audit found their
-  // Railway deployments still answering /readyz 200 (knowledge store plans/monitoring-coverage/); the
-  // owner decides whether to remove them or add them back here with the SLEEPS entry.
+  // D2: no caller, Railway compute budget) and are not probed. Their Railway deployments, still answering
+  // /readyz 200 at the 2026-11-29 coverage audit, were removed that day on the owner's word (services,
+  // variables and Neon databases kept). Re-add the target with its /readyz URL and the SLEEPS entry when
+  // one is redeployed.
   { name: 'security-api', url: railway('security-api-production-f817', '/readyz'), group: 'own' }, // 2026-11-02
   { name: 'payment-api', url: railway('payment-api-production-3a91', '/readyz'), group: 'own' }, // 2026-11-05, Stripe test mode
   { name: 'credits-api', url: railway('credits-api-production-6d80', '/readyz'), group: 'own' }, // 2026-11-08, platform-credits SPEC-003
