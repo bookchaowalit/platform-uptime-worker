@@ -298,8 +298,9 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Weekly Thai remote-jobs report on Telegram (data-lake-pipelines `deploy/homelab/jobs-weekly-report`, same
   // homelab, Mondays 08:45 Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (Gold read, lake write
   // or Telegram send failed) alerts at once.
-  // since: the first Monday run after the owner-approved install (2026-12-07 08:45 Asia/Bangkok).
-  { job: 'jobs-weekly-report', maxAgeHours: 192, since: '2026-12-07T01:45:00Z' },
+  // First run expected Monday 2026-12-07 08:45 Asia/Bangkok (after the owner-approved install); since is set one
+  // week earlier so a run that never starts alerts a day after that first run (since + 192 h), not a week later.
+  { job: 'jobs-weekly-report', maxAgeHours: 192, since: '2026-11-30T01:45:00Z' },
 ]);
 
 // Two cron triggers split the targets (by a hash of the name, so adding a target never moves the
