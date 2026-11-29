@@ -84,10 +84,6 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
   }
 
   log('ok: monitor is probing');
-  if ((await previousRunConclusion(env, fetch, log)) === 'failure') {
-    const sent = await sendTelegram(env, '🟢 uptime monitor: probing again (the previous watchdog run failed).', fetch);
-    log(sent ? 'telegram: recovery sent' : 'telegram: recovery NOT sent (failed or not configured)');
-  }
   const token = env.HEARTBEAT_TOKEN?.trim();
   if (!token) {
     log('heartbeat: HEARTBEAT_TOKEN missing, not recorded');
@@ -109,12 +105,18 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
     return 1;
   }
   log('heartbeat: recorded');
+  // Only a fully green run sends the recovery, so a heartbeat that keeps failing (exit 1 each run)
+  // cannot repeat it every hour.
+  if ((await previousRunConclusion(env, fetch, log)) === 'failure') {
+    const sent = await sendTelegram(env, '🟢 uptime monitor: probing again (the previous watchdog run failed).', fetch);
+    log(sent ? 'telegram: recovery sent' : 'telegram: recovery NOT sent (failed or not configured)');
+  }
   return 0;
 }
 
 /**
  * Conclusion ('success' | 'failure') of the newest finished earlier run of this workflow, or
- * undefined when it cannot be read (outside Actions, API error). Cancelled and skipped runs are
+ * undefined when it cannot be read. Only runs with a smaller id than this one count (outside Actions, API error). Cancelled and skipped runs are
  * passed over. Never throws and never logs the token.
  */
 export async function previousRunConclusion(
@@ -139,7 +141,8 @@ export async function previousRunConclusion(
     const runs = ((await res.json()) as { workflow_runs?: unknown })?.workflow_runs;
     if (!Array.isArray(runs)) return undefined;
     for (const r of runs as { id?: unknown; conclusion?: unknown }[]) {
-      if (r?.id === current) continue;
+      // Run ids only grow: a rerun of an old run must not read a newer run's result.
+      if (typeof r?.id !== 'number' || (Number.isFinite(current) && r.id >= current)) continue;
       if (r?.conclusion === 'success' || r?.conclusion === 'failure') return r.conclusion;
     }
     return undefined;

@@ -204,6 +204,8 @@ describe('runWatchdog', () => {
         { env: GH, runs: () => Response.json({ nope: true }) },
         { env: ENV },
         { env: { ...GH, GITHUB_REPOSITORY: '../x' } },
+        // a rerun of old run 9 must not read newer run 12
+        { env: GH, runs: runs({ id: 12, conclusion: 'failure' }, { id: 5, conclusion: 'success' }) },
       ];
       for (const v of variants) {
         const f = fakeFetch({ status: () => statusBody(minutesAgo(1)), runs: v.runs });
@@ -212,6 +214,16 @@ describe('runWatchdog', () => {
         expect(f.calls.some((c) => c.url.includes('telegram'))).toBe(false);
         expect(l.lines.join('\n')).not.toContain('gh-secret');
       }
+    });
+
+    it('AC-09 a failing heartbeat sends no recovery (no hourly repeat)', async () => {
+      const f = fakeFetch({
+        status: () => statusBody(minutesAgo(1)),
+        heartbeat: () => new Response('no', { status: 401 }),
+        runs: runs({ id: 7, conclusion: 'failure' }),
+      });
+      expect(await runWatchdog({ env: GH, fetch: f.fn, now: NOW, log: () => {} })).toBe(1);
+      expect(f.calls.some((c) => c.url.includes('telegram'))).toBe(false);
     });
 
     it('AC-09 a broken monitor never asks GitHub (alert only)', async () => {
