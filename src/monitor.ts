@@ -214,6 +214,11 @@ export function heartbeatGraceHours(spec: HeartbeatSpec): number {
   return Math.min(spec.maxAgeHours * 0.5, 1);
 }
 
+/** A job watched since `spec.since` that has not reported yet is not overdue before since + maxAgeHours. */
+function awaitingFirstReport(spec: HeartbeatSpec, record: HeartbeatRecord | null | undefined, now: Date): boolean {
+  return !record && !!spec.since && hoursBetween(spec.since, now) < spec.maxAgeHours;
+}
+
 export function staleHeartbeats(
   specs: HeartbeatSpec[],
   records: Record<string, HeartbeatRecord | null>,
@@ -222,6 +227,7 @@ export function staleHeartbeats(
 ): HeartbeatSpec[] {
   return specs.filter((spec) => {
     const record = records[spec.job];
+    if (awaitingFirstReport(spec, record, now)) return false;
     if (record && hoursBetween(record.at, now) < spec.maxAgeHours + (record.ok ? heartbeatGraceHours(spec) : 0)) return false;
     const alerted = staleAlertedAt[spec.job];
     // An alert sent before the latest report belongs to an earlier missed window.
@@ -248,6 +254,7 @@ export function jobsSummary(
   const failed: string[] = [];
   for (const spec of specs) {
     const record = records[spec.job];
+    if (awaitingFirstReport(spec, record, now)) continue;
     if (!record || hoursBetween(record.at, now) >= spec.maxAgeHours + (record.ok ? heartbeatGraceHours(spec) : 0)) {
       late.push(spec.job);
     } else if (!record.ok) {

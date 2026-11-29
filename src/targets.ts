@@ -17,6 +17,9 @@ export interface HeartbeatSpec {
   // Failed runs in a row before the first alert (default 1). For frequent jobs whose single failure
   // is usually a passing blip; the recovery note is then sent only after an alert went out.
   failuresBeforeAlert?: number;
+  // ISO time the job was first watched. Until it reports once, it counts as overdue only after
+  // since + maxAgeHours, so adding a job does not alert before its first scheduled run.
+  since?: string;
 }
 
 const railway = (host: string, path = '/health') => `https://${host}.up.railway.app${path}`;
@@ -167,11 +170,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Stripe reconcile (platform-empire Railway cron `stripe-reconcile`, daily 02:30 UTC): live Stripe payments
   // against the ledger. 26 h = one daily run plus two hours; ok:false (errors in the report) alerts at once.
   // It already posted heartbeats; the Worker answered 404 Unknown job until the 2026-11-29 audit.
-  { job: 'stripe-reconcile', maxAgeHours: 26 },
+  { job: 'stripe-reconcile', maxAgeHours: 26, since: '2026-11-29T06:20:00Z' },
   // Notifications dispatcher (platform-notifications-api Railway cron `notifications-dispatcher`, every 30 min):
   // task reminders and the 08:00 morning digest. 2 h = three missed runs plus half an hour; two failed runs
   // in a row before the first alert, since one failed Telegram send is usually a blip.
-  { job: 'notifications-dispatcher', maxAgeHours: 2, failuresBeforeAlert: 2 },
+  { job: 'notifications-dispatcher', maxAgeHours: 2, failuresBeforeAlert: 2, since: '2026-11-29T06:20:00Z' },
   // Backlog sync (platform-empire Railway cron `backlog-sync`, hourly at :05, ADR-0006).
   // 3 h = two missed runs plus an hour.
   { job: 'backlog-sync', maxAgeHours: 3, failuresBeforeAlert: 2 },

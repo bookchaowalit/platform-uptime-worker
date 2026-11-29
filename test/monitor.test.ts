@@ -217,6 +217,17 @@ describe('staleHeartbeats', () => {
     expect(staleHeartbeats([spec], {}, {}, at(0))).toEqual([spec]);
   });
 
+  it('gives a newly watched job until since + maxAgeHours for its first report', () => {
+    const added = { ...spec, since: at(0).toISOString() };
+    expect(staleHeartbeats([added], {}, {}, at(60))).toEqual([]);
+    expect(jobsSummary([added], {}, at(60)).late).toEqual([]);
+    expect(staleHeartbeats([added], {}, {}, at(26 * 60))).toEqual([added]);
+    expect(jobsSummary([added], {}, at(26 * 60)).late).toEqual([added.job]);
+    // Once it has reported, `since` no longer matters: a missed window alerts as usual.
+    const old = { 'db-backup': { at: at(0).toISOString(), ok: true } };
+    expect(staleHeartbeats([added], old, {}, at(27 * 60))).toEqual([added]);
+  });
+
   it('accepts a fresh report and flags an old one', () => {
     expect(staleHeartbeats([spec], fresh, {}, at(60))).toEqual([]);
     expect(staleHeartbeats([spec], fresh, {}, at(27 * 60))).toEqual([spec]);
