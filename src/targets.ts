@@ -179,10 +179,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // task reminders and the 08:00 morning digest. 2 h = three missed runs plus half an hour; two failed runs
   // in a row before the first alert, since one failed Telegram send is usually a blip.
   { job: 'notifications-dispatcher', maxAgeHours: 2, failuresBeforeAlert: 2, since: '2026-11-29T06:20:00Z' },
-  // Outbox → platform graph publishers (platform-cellkit `<cell>-publish` >= 1.3.1, SPEC-004; Railway crons
-  // hourly at :05 / :10 for time). An ok run refreshes every 2 h (KV budget), so a stopped publisher alerts
+  // Outbox → platform graph publishers (platform-cellkit `<cell>-publish` >= 1.3.1, SPEC-004; decisions and
+  // habits carry the same code, tasks is platform-empire `empire-publish`; Railway crons hourly at :05 / :10
+  // for time). An ok run refreshes every 2 h (KV budget), so a stopped publisher alerts
   // after about 6 h; ok:false (config, publish or crash) alerts after two failed runs in a row.
-  ...['goals', 'operating', 'projects', 'roles-skills', 'time'].map((cell) => ({
+  ...['goals', 'operating', 'projects', 'roles-skills', 'time', 'decisions', 'habits', 'tasks'].map((cell) => ({
     job: `${cell}-publisher`,
     maxAgeHours: 4,
     refreshHours: 2,
