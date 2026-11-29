@@ -24,6 +24,7 @@ export interface WatchdogEnv {
   GITHUB_TOKEN?: string;
   GITHUB_REPOSITORY?: string;
   GITHUB_RUN_ID?: string;
+  GITHUB_RUN_ATTEMPT?: string;
   GITHUB_API_URL?: string;
 }
 
@@ -127,6 +128,9 @@ export async function previousRunConclusion(
   const token = env.GITHUB_TOKEN?.trim();
   const repo = env.GITHUB_REPOSITORY?.trim();
   if (!token || !repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return undefined;
+  // A manual rerun keeps its run id, so it would find the same failed run again and repeat the
+  // recovery: reruns never send one (the first attempt already did).
+  if (Number(env.GITHUB_RUN_ATTEMPT ?? '1') > 1) return undefined;
   const api = (env.GITHUB_API_URL?.trim() || 'https://api.github.com').replace(/\/+$/, '');
   const current = Number(env.GITHUB_RUN_ID);
   try {

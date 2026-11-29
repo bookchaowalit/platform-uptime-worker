@@ -78,7 +78,7 @@ Constants: `STALE_AFTER_MINUTES = 30` (5-minute crons plus a 60 s edge cache, wi
 
 ### AC-09 — One recovery message (added 2026-11-29)
 - **Given** the check is healthy, the heartbeat was recorded (a failing heartbeat sends no recovery, so it cannot repeat hourly), and the newest finished earlier run (smaller run id, so a rerun of an old run ignores newer runs) of `watchdog.yml` (cancelled and skipped runs passed over) concluded `failure`
-- **Then** one Telegram message "🟢 uptime monitor: probing again" is sent, after the heartbeat is posted as in AC-01. The previous run is read from the GitHub API with the job's `GITHUB_TOKEN` (`actions: read`); when it cannot be read, no recovery message is sent and the exit code is unchanged. A run that failed only on the heartbeat (AC-08) also counts as failed (accepted: one extra 🟢 at most).
+- **Then** one Telegram message "🟢 uptime monitor: probing again" is sent, after the heartbeat is posted as in AC-01. The previous run is read from the GitHub API with the job's `GITHUB_TOKEN` (`actions: read`); when it cannot be read, no recovery message is sent and the exit code is unchanged. A manual rerun (`GITHUB_RUN_ATTEMPT` > 1) never sends one, so rerunning cannot repeat it. A run that failed only on the heartbeat (AC-08) also counts as failed (accepted: one extra 🟢 at most).
 - **Test:** `test/watchdog.test.ts > "AC-09 ..."` · unit
 
 ## 4. Interfaces and data

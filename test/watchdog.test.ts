@@ -204,6 +204,8 @@ describe('runWatchdog', () => {
         { env: GH, runs: () => Response.json({ nope: true }) },
         { env: ENV },
         { env: { ...GH, GITHUB_REPOSITORY: '../x' } },
+        // a manual rerun (attempt 2) of a run that already sent the recovery
+        { env: { ...GH, GITHUB_RUN_ATTEMPT: '2' }, runs: runs({ id: 7, conclusion: 'failure' }) },
         // a rerun of old run 9 must not read newer run 12
         { env: GH, runs: runs({ id: 12, conclusion: 'failure' }, { id: 5, conclusion: 'success' }) },
       ];
