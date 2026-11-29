@@ -190,6 +190,13 @@ export const HEARTBEATS: HeartbeatSpec[] = [
     failuresBeforeAlert: 2,
     since: '2026-11-29T08:30:00Z',
   })),
+  // Recurring tasks (platform-empire Railway cron `recurring-gen`, daily 17:15 UTC = 00:15 Bangkok);
+  // 26 h = one daily run plus two hours. Weekly crons: habits autogrant (life-habits-api, Saturday 17:15 UTC)
+  // and the Hiring Demand Radar (bookchaowalit-agency/venture-job-agency `hiring-radar`, Monday 01:00 UTC),
+  // 8 days = one missed week plus a day. All three since the 2026-11-29 coverage audit.
+  { job: 'recurring-gen', maxAgeHours: 26, since: '2026-11-29T10:00:00Z' },
+  { job: 'habits-autogrant', maxAgeHours: 8 * 24, since: '2026-11-29T10:00:00Z' },
+  { job: 'hiring-radar', maxAgeHours: 8 * 24, since: '2026-11-29T10:00:00Z' },
   // Backlog sync (platform-empire Railway cron `backlog-sync`, hourly at :05, ADR-0006).
   // 3 h = two missed runs plus an hour.
   { job: 'backlog-sync', maxAgeHours: 3, failuresBeforeAlert: 2 },
