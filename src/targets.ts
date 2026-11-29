@@ -201,7 +201,9 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // only when a dispatch fails, and a failed App-dispatched run emails nobody (2026-11-29 audit). Each
   // workflow's last job `heartbeat` reports ok:false when any job failed or was cancelled.
   // stripe-relay (platform-webhooks-worker, hourly :50): Stripe R2 → Kafka; ok refreshes every 2 h (KV).
-  { job: 'stripe-relay', maxAgeHours: 3, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-11-29T14:00:00Z' },
+  // An ok record can be ~3 h old while healthy; it goes late at maxAge + refresh = 4 h, so a stopped
+  // relay alerts 2–4 h after its last run.
+  { job: 'stripe-relay', maxAgeHours: 2, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-11-29T14:00:00Z' },
   // org-hub-sync (platform-ops-cli, daily 02:00): one run plus two hours.
   { job: 'org-hub-sync', maxAgeHours: 26, since: '2026-11-29T14:00:00Z' },
   // Weekly Monday jobs: one missed week plus a day.
@@ -297,9 +299,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   { job: 'files-backup', maxAgeHours: 26 },
   // Main workstation cron (WSL on MS-7D98, ai-stack bin/workstation-heartbeat.sh, hourly at :13): every
   // local job (rc-health, deploy-when-quota, activity-ledger, ai-role-report …) stops at once when Windows
-  // reboots, since WSL starts only on an interactive logon. 3 h = two missed runs plus an hour; an ok
-  // run refreshes every 2 h (KV budget). Added in the 2026-11-29 audit.
-  { job: 'workstation-cron', maxAgeHours: 3, refreshHours: 2, since: '2026-11-29T14:00:00Z' },
+  // reboots, since WSL starts only on an interactive logon. An ok run refreshes every 2 h (KV budget), so a
+  // healthy record can be ~3 h old; it goes late at maxAge + refresh = 4 h, i.e. 2–4 h after the last run.
+  // Added in the 2026-11-29 audit.
+  { job: 'workstation-cron', maxAgeHours: 2, refreshHours: 2, since: '2026-11-29T14:00:00Z' },
   // Second copy of the database backups (3-2-1): beelink host `db-backups-mirror.timer` copies R2
   // `db-backups` (still age-encrypted; the host has no decryption key) with a read-only token,
   // daily 03:30 Asia/Bangkok, copy-only so a wiped bucket cannot empty the mirror. 26 h = one daily
