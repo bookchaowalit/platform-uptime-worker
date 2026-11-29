@@ -20,6 +20,10 @@ export interface HeartbeatSpec {
   // ISO time the job was first watched. Until it reports once, it counts as overdue only after
   // since + maxAgeHours, so adding a job does not alert before its first scheduled run.
   since?: string;
+  // Hours a good record may age before an ok heartbeat is written again (default min(maxAge/2, 1)).
+  // Staleness adds it back, so an alert comes after maxAgeHours + refreshHours. For frequent jobs on
+  // the KV write budget (free plan 1,000/day): an hourly job with 2 writes 12 times a day, not 24.
+  refreshHours?: number;
 }
 
 const railway = (host: string, path = '/health') => `https://${host}.up.railway.app${path}`;
@@ -175,6 +179,16 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // task reminders and the 08:00 morning digest. 2 h = three missed runs plus half an hour; two failed runs
   // in a row before the first alert, since one failed Telegram send is usually a blip.
   { job: 'notifications-dispatcher', maxAgeHours: 2, failuresBeforeAlert: 2, since: '2026-11-29T06:20:00Z' },
+  // Outbox → platform graph publishers (platform-cellkit `<cell>-publish` >= 1.3.1, SPEC-004; Railway crons
+  // hourly at :05 / :10 for time). An ok run refreshes every 2 h (KV budget), so a stopped publisher alerts
+  // after about 6 h; ok:false (config, publish or crash) alerts after two failed runs in a row.
+  ...['goals', 'operating', 'projects', 'roles-skills', 'time'].map((cell) => ({
+    job: `${cell}-publisher`,
+    maxAgeHours: 4,
+    refreshHours: 2,
+    failuresBeforeAlert: 2,
+    since: '2026-11-29T08:30:00Z',
+  })),
   // Backlog sync (platform-empire Railway cron `backlog-sync`, hourly at :05, ADR-0006).
   // 3 h = two missed runs plus an hour.
   { job: 'backlog-sync', maxAgeHours: 3, failuresBeforeAlert: 2 },

@@ -211,7 +211,7 @@ export function applyResults(
  * "no report for maxAgeHours", never less (it may come up to this much later).
  */
 export function heartbeatGraceHours(spec: HeartbeatSpec): number {
-  return Math.min(spec.maxAgeHours * 0.5, 1);
+  return spec.refreshHours ?? Math.min(spec.maxAgeHours * 0.5, 1);
 }
 
 /** A job watched since `spec.since` that has not reported yet is not overdue before since + maxAgeHours. */
