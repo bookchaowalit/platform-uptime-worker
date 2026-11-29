@@ -295,6 +295,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Weekly Thai e-GP digest on Telegram (same homelab, `gov-procurement-digest.timer`, Mondays 08:30
   // Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (lake read or Telegram send failed) alerts at once.
   { job: 'gov-procurement-digest', maxAgeHours: 192 },
+  // Weekly Thai remote-jobs report on Telegram (data-lake-pipelines `deploy/homelab/jobs-weekly-report`, same
+  // homelab, Mondays 08:45 Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (Gold read, lake write
+  // or Telegram send failed) alerts at once.
+  { job: 'jobs-weekly-report', maxAgeHours: 192 },
 ]);
 
 // Two cron triggers split the targets (by a hash of the name, so adding a target never moves the
