@@ -295,6 +295,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // `homelab-files-backup`, daily 02:30 Asia/Bangkok). 26 h = one daily run plus two hours;
   // ok:false (backup, prune or check failed) alerts at once. Runbook: architecture-docs HOMELAB-FILE-SERVER.md.
   { job: 'files-backup', maxAgeHours: 26 },
+  // Main workstation cron (WSL on MS-7D98, ai-stack bin/workstation-heartbeat.sh, hourly at :13): every
+  // local job (rc-health, deploy-when-quota, activity-ledger, ai-role-report …) stops at once when Windows
+  // reboots, since WSL starts only on an interactive logon. 3 h = two missed runs plus an hour; an ok
+  // run refreshes every 2 h (KV budget). Added in the 2026-11-29 audit.
+  { job: 'workstation-cron', maxAgeHours: 3, refreshHours: 2, since: '2026-11-29T14:00:00Z' },
   // Second copy of the database backups (3-2-1): beelink host `db-backups-mirror.timer` copies R2
   // `db-backups` (still age-encrypted; the host has no decryption key) with a read-only token,
   // daily 03:30 Asia/Bangkok, copy-only so a wiped bucket cannot empty the mirror. 26 h = one daily
