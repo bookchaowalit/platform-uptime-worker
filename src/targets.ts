@@ -122,6 +122,10 @@ const ALL_TARGETS: Target[] = [
   { name: 'crm-api (agency-crm)', url: railway('crm-api-production-a7e0'), group: 'own' },
   { name: 'book-job-data-api', url: railway('book-job-data-api-production', '/healthz'), group: 'own' },
   { name: 'awesome-web', url: railway('awesome-web-production'), group: 'own' },
+  // awesome-api has no public domain and the web's own /health answers without it; the web's Caddy
+  // routes /health/api to the API's /health over the private network (devtools-awesome-atlas 4f7b4ee,
+  // 2026-11-29 audit).
+  { name: 'awesome-api', url: railway('awesome-web-production', '/health/api'), group: 'own' },
   // Meeting Minutes (bookchaowalit-ai/meeting-minutes): Railway serverless, so probed hourly.
   { name: 'meeting-minutes-api', url: railway('meeting-minutes-api-production', '/healthz'), group: 'own' },
   // Meta share-to-Telegram capture webhook (data-lake-pipelines workers/meta-capture).
