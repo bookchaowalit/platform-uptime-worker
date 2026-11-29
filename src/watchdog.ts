@@ -116,7 +116,7 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
 }
 
 /**
- * Conclusion ('success' | 'failure') of the newest finished earlier run of this workflow, or
+ * Conclusion (for example 'success', 'failure', 'timed_out') of the newest finished earlier run of this workflow, or
  * undefined when it cannot be read. Only runs with a smaller id than this one count (outside Actions, API error). Cancelled and skipped runs are
  * passed over. Never throws and never logs the token.
  */
@@ -147,7 +147,10 @@ export async function previousRunConclusion(
     for (const r of runs as { id?: unknown; conclusion?: unknown }[]) {
       // Run ids only grow: a rerun of an old run must not read a newer run's result.
       if (typeof r?.id !== 'number' || (Number.isFinite(current) && r.id >= current)) continue;
-      if (r?.conclusion === 'success' || r?.conclusion === 'failure') return r.conclusion;
+      // Only cancelled and skipped runs are passed over (AC-09); any other result (timed_out included)
+      // is the previous run's answer, and only 'failure' sends the recovery.
+      if (r?.conclusion === 'cancelled' || r?.conclusion === 'skipped') continue;
+      if (typeof r?.conclusion === 'string') return r.conclusion;
     }
     return undefined;
   } catch (err) {
