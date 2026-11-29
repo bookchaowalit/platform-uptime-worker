@@ -197,10 +197,6 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   { job: 'recurring-gen', maxAgeHours: 26, since: '2026-11-29T10:00:00Z' },
   { job: 'habits-autogrant', maxAgeHours: 8 * 24, since: '2026-11-29T10:00:00Z' },
   { job: 'hiring-radar', maxAgeHours: 8 * 24, since: '2026-11-29T10:00:00Z' },
-  // Manual end-to-end check of the alert path (2026-11-29 coverage audit: no real alert had ever reached
-  // Telegram). Nothing runs it on a schedule: POST ok:false, then ok:true, by hand; `since` keeps it from
-  // ever counting as overdue.
-  { job: 'alert-test', maxAgeHours: 24 * 365 * 20, since: '2026-11-29T10:30:00Z' },
   // Backlog sync (platform-empire Railway cron `backlog-sync`, hourly at :05, ADR-0006).
   // 3 h = two missed runs plus an hour.
   { job: 'backlog-sync', maxAgeHours: 3, failuresBeforeAlert: 2 },
