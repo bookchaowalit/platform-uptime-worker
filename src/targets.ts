@@ -320,6 +320,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // ok:false (copy or hash check failed for a bucket) alerts at once. since = first timer run
   // (11-29 21:30 UTC) minus one day. Runbook: platform-db-backup docs/runbook.md "Data buckets".
   { job: 'r2-buckets-mirror', maxAgeHours: 30, since: '2026-11-28T21:30:00Z' },
+  // Weekly encrypted export of every Infisical secret (ai-stack `bin/secrets-export.sh`, workstation WSL cron
+  // Sundays 03:10 Asia/Bangkok) to beelink /var/lib/secrets-export, age-encrypted to a key only the owner holds
+  // offline. 8 days = one weekly run plus a day; ok:false (export, encrypt, upload or checksum failed) alerts at
+  // once. since = first run (2026-12-06 20:10 UTC) minus one week.
+  { job: 'secrets-export', maxAgeHours: 192, since: '2026-11-29T20:10:00Z' },
   // e-GP signed contracts → Bronze (data-lake-pipelines `deploy/homelab/gov-procurement`: Fedora homelab
   // systemd user timer daily 04:20 Asia/Bangkok, because opend.data.go.th answers 403 to GitHub-hosted
   // runners). 26 h = one daily run plus two hours; ok:false (API, storage, partial answer) alerts at once.

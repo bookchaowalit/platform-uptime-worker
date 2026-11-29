@@ -197,6 +197,10 @@ describe('HEARTBEATS', () => {
     expect(HEARTBEATS.find((h) => h.job === 'db-backup-mirror')?.maxAgeHours).toBe(26);
   });
 
+  it('watches the weekly encrypted Infisical export', () => {
+    expect(HEARTBEATS.find((h) => h.job === 'secrets-export')?.maxAgeHours).toBe(192);
+  });
+
   it('watches the daily second copy of the R2 data buckets', () => {
     expect(HEARTBEATS.find((h) => h.job === 'r2-buckets-mirror')?.maxAgeHours).toBe(30);
   });
