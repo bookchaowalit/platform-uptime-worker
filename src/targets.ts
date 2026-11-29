@@ -37,6 +37,7 @@ const SLEEPS = new Set([
   'intake-api', 'notifications-api', 'integrations-api', 'knowledge-api', 'saas-catalog-api',
   'communication-api',
   'security-api', 'payment-api', 'credits-api', 'meeting-minutes-api',
+  'tracking-api',
 ]);
 
 const ALL_TARGETS: Target[] = [
@@ -81,8 +82,9 @@ const ALL_TARGETS: Target[] = [
   // Book Platform services (bookchaowalit-backend/platform-*), deployed 2026-10-29
   { name: 'communication-api', url: railway('communication-api-production', '/readyz'), group: 'own' },
   // media, data, workflow, commerce, logistics and developer were archived 2026-11-18 (SCALE-READINESS
-  // D2: no caller, Railway compute budget). Their Railway deployments are removed; re-add the target
-  // with its /readyz URL and the SLEEPS entry when one is redeployed.
+  // D2: no caller, Railway compute budget) and are not probed. The 2026-11-29 coverage audit found their
+  // Railway deployments still answering /readyz 200 (knowledge store plans/monitoring-coverage/); the
+  // owner decides whether to remove them or add them back here with the SLEEPS entry.
   { name: 'security-api', url: railway('security-api-production-f817', '/readyz'), group: 'own' }, // 2026-11-02
   { name: 'payment-api', url: railway('payment-api-production-3a91', '/readyz'), group: 'own' }, // 2026-11-05, Stripe test mode
   { name: 'credits-api', url: railway('credits-api-production-6d80', '/readyz'), group: 'own' }, // 2026-11-08, platform-credits SPEC-003
@@ -105,6 +107,8 @@ const ALL_TARGETS: Target[] = [
   { name: 'projects-api', url: railway('projects-api-production-f4eb'), group: 'own' },
   { name: 'content-api', url: railway('content-api-production-bca7'), group: 'own' },
   { name: 'radar-api', url: railway('radar-api-production-7fe7'), group: 'own' },
+  // Productivity tracking cell (productivity-tracking-api, SPEC-003), found unprobed by the 2026-11-29 audit.
+  { name: 'tracking-api', url: railway('tracking-api-production-66f099ee', '/readyz'), group: 'own' },
   // Ventures and tools
   { name: 'crm-api (income-pipeline)', url: railway('crm-api-production-19fd'), group: 'own' },
   { name: 'crm-api (agency-crm)', url: railway('crm-api-production-a7e0'), group: 'own' },
@@ -159,6 +163,14 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Evening check-in (life-checkin-worker SPEC-002): after the 21:30 prompt the Worker checks its
   // webhook and reports. 25 h = one daily run plus an hour; ok:false alerts at once.
   { job: 'checkin-daily', maxAgeHours: 25 },
+  // Stripe reconcile (platform-empire Railway cron `stripe-reconcile`, daily 02:30 UTC): live Stripe payments
+  // against the ledger. 26 h = one daily run plus two hours; ok:false (errors in the report) alerts at once.
+  // It already posted heartbeats; the Worker answered 404 Unknown job until the 2026-11-29 audit.
+  { job: 'stripe-reconcile', maxAgeHours: 26 },
+  // Notifications dispatcher (platform-notifications-api Railway cron `notifications-dispatcher`, every 30 min):
+  // task reminders and the 08:00 morning digest. 2 h = three missed runs plus half an hour; two failed runs
+  // in a row before the first alert, since one failed Telegram send is usually a blip.
+  { job: 'notifications-dispatcher', maxAgeHours: 2, failuresBeforeAlert: 2 },
   // Backlog sync (platform-empire Railway cron `backlog-sync`, hourly at :05, ADR-0006).
   // 3 h = two missed runs plus an hour.
   { job: 'backlog-sync', maxAgeHours: 3, failuresBeforeAlert: 2 },
