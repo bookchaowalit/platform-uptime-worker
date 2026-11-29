@@ -284,6 +284,9 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // systemd user timer daily 04:20 Asia/Bangkok, because opend.data.go.th answers 403 to GitHub-hosted
   // runners). 26 h = one daily run plus two hours; ok:false (API, storage, partial answer) alerts at once.
   { job: 'gov-procurement', maxAgeHours: 26 },
+  // Weekly Thai e-GP digest on Telegram (same homelab, `gov-procurement-digest.timer`, Mondays 08:30
+  // Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (lake read or Telegram send failed) alerts at once.
+  { job: 'gov-procurement-digest', maxAgeHours: 192 },
 ]);
 
 // Two cron triggers split the targets (by a hash of the name, so adding a target never moves the
