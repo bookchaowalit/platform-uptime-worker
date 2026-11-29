@@ -26,7 +26,7 @@ Standard: ADR-0004 (TDD + SDD), private architecture-docs repository.
 
 | In scope | Out of scope (non-goals) |
 |---|---|
-| `src/watchdog.ts` (pure check + run with injected fetch), `scripts/watchdog.ts` (entry point), `.github/workflows/watchdog.yml` (hourly), heartbeat `monitor-watchdog` in `HEARTBEATS` | Checking that the Worker's own Telegram token works (a broken token makes the Worker mute, and only the owner noticing missing alerts covers that); recovery messages and alert de-duplication (repeat each hour while broken; see AC-06) |
+| `src/watchdog.ts` (pure check + run with injected fetch), `scripts/watchdog.ts` (entry point), `.github/workflows/watchdog.yml` (hourly), heartbeat `monitor-watchdog` in `HEARTBEATS` | Checking that the Worker's own Telegram token works (a broken token makes the Worker mute, and only the owner noticing missing alerts covers that); alert de-duplication (repeat each hour while broken; see AC-06) |
 
 ## 3. Behaviour — scenarios
 
@@ -75,6 +75,11 @@ Constants: `STALE_AFTER_MINUTES = 30` (5-minute crons plus a 60 s edge cache, wi
 - **Given** the check is healthy but the heartbeat POST fails or `HEARTBEAT_TOKEN` is missing
 - **Then** no Telegram message is sent (the Worker reports the missing heartbeat after 6 h), and the exit code is 1 so the run shows red
 - **Test:** `test/watchdog.test.ts > "AC-08 ..."` · unit
+
+### AC-09 — One recovery message (added 2026-11-29)
+- **Given** the check is healthy and the newest finished earlier run of `watchdog.yml` (cancelled and skipped runs passed over) concluded `failure`
+- **Then** one Telegram message "🟢 uptime monitor: probing again" is sent, then the heartbeat is posted as in AC-01. The previous run is read from the GitHub API with the job's `GITHUB_TOKEN` (`actions: read`); when it cannot be read, no recovery message is sent and the exit code is unchanged. A run that failed only on the heartbeat (AC-08) also counts as failed (accepted: one extra 🟢 at most).
+- **Test:** `test/watchdog.test.ts > "AC-09 ..."` · unit
 
 ## 4. Interfaces and data
 

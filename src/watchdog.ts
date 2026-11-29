@@ -20,6 +20,11 @@ export interface WatchdogEnv {
   HEARTBEAT_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
+  /** Set by the workflow (AC-09): read the previous run's result to send one recovery message. */
+  GITHUB_TOKEN?: string;
+  GITHUB_REPOSITORY?: string;
+  GITHUB_RUN_ID?: string;
+  GITHUB_API_URL?: string;
 }
 
 export interface WatchdogDeps {
@@ -79,6 +84,10 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
   }
 
   log('ok: monitor is probing');
+  if ((await previousRunConclusion(env, fetch, log)) === 'failure') {
+    const sent = await sendTelegram(env, '🟢 uptime monitor: probing again (the previous watchdog run failed).', fetch);
+    log(sent ? 'telegram: recovery sent' : 'telegram: recovery NOT sent (failed or not configured)');
+  }
   const token = env.HEARTBEAT_TOKEN?.trim();
   if (!token) {
     log('heartbeat: HEARTBEAT_TOKEN missing, not recorded');
@@ -101,6 +110,43 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
   }
   log('heartbeat: recorded');
   return 0;
+}
+
+/**
+ * Conclusion ('success' | 'failure') of the newest finished earlier run of this workflow, or
+ * undefined when it cannot be read (outside Actions, API error). Cancelled and skipped runs are
+ * passed over. Never throws and never logs the token.
+ */
+export async function previousRunConclusion(
+  env: WatchdogEnv,
+  fetchFn: WatchdogDeps['fetch'],
+  log: WatchdogDeps['log'],
+): Promise<string | undefined> {
+  const token = env.GITHUB_TOKEN?.trim();
+  const repo = env.GITHUB_REPOSITORY?.trim();
+  if (!token || !repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return undefined;
+  const api = (env.GITHUB_API_URL?.trim() || 'https://api.github.com').replace(/\/+$/, '');
+  const current = Number(env.GITHUB_RUN_ID);
+  try {
+    const res = await fetchFn(`${api}/repos/${repo}/actions/workflows/watchdog.yml/runs?status=completed&per_page=10`, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(POST_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      log(`previous run: HTTP ${res.status}, recovery check skipped`);
+      return undefined;
+    }
+    const runs = ((await res.json()) as { workflow_runs?: unknown })?.workflow_runs;
+    if (!Array.isArray(runs)) return undefined;
+    for (const r of runs as { id?: unknown; conclusion?: unknown }[]) {
+      if (r?.id === current) continue;
+      if (r?.conclusion === 'success' || r?.conclusion === 'failure') return r.conclusion;
+    }
+    return undefined;
+  } catch (err) {
+    log(`previous run: ${errorName(err)}, recovery check skipped`);
+    return undefined;
+  }
 }
 
 async function sendTelegram(env: WatchdogEnv, text: string, fetchFn: WatchdogDeps['fetch']): Promise<boolean> {

@@ -24,11 +24,13 @@ function fakeFetch(opts: {
   status?: () => Response | Promise<Response>;
   heartbeat?: () => Response | Promise<Response>;
   telegram?: () => Response | Promise<Response>;
+  runs?: () => Response | Promise<Response>;
 }) {
   const calls: Call[] = [];
   const fn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     calls.push({ url, init });
+    if (url.startsWith('https://api.github.com/')) return (opts.runs ?? (() => new Response('no', { status: 500 })))();
     if (url.startsWith('https://api.telegram.org/')) return (opts.telegram ?? (() => new Response('{}')))();
     if (url === ENV.HEARTBEAT_URL) return (opts.heartbeat ?? (() => Response.json({ recorded: true })))();
     if (url === ENV.STATUS_URL) return (opts.status ?? (() => new Response('nope', { status: 500 })))();
@@ -166,5 +168,57 @@ describe('runWatchdog', () => {
       'https://monitor.bookchaowalit.com/status',
       'https://monitor.bookchaowalit.com/heartbeat/monitor-watchdog',
     ]);
+  });
+
+  describe('AC-09 recovery message', () => {
+    const GH: WatchdogEnv = { ...ENV, GITHUB_TOKEN: 'gh-secret', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '9' };
+    const runs = (...r: { id: number; conclusion: string | null }[]) => () => Response.json({ workflow_runs: r });
+
+    it('AC-09 sends one 🟢 when the previous finished run failed, skipping the current and cancelled runs', async () => {
+      const f = fakeFetch({
+        status: () => statusBody(minutesAgo(1)),
+        runs: runs({ id: 9, conclusion: null }, { id: 8, conclusion: 'cancelled' }, { id: 7, conclusion: 'failure' }),
+      });
+      const l = logs();
+      expect(await runWatchdog({ env: GH, fetch: f.fn, now: NOW, log: l.log })).toBe(0);
+      const gh = f.calls.find((c) => c.url.startsWith('https://api.github.com/'))!;
+      expect(gh.url).toBe('https://api.github.com/repos/o/r/actions/workflows/watchdog.yml/runs?status=completed&per_page=10');
+      expect(new Headers(gh.init?.headers).get('authorization')).toBe('Bearer gh-secret');
+      const tg = f.calls.filter((c) => c.url.includes('telegram'));
+      expect(tg).toHaveLength(1);
+      expect(JSON.parse(String(tg[0].init?.body)).text).toMatch(/^\[monitor-watchdog\] 🟢 uptime monitor: probing again/);
+      expect(f.calls.some((c) => c.url === ENV.HEARTBEAT_URL)).toBe(true);
+      expect(l.lines.join('\n')).not.toContain('gh-secret');
+    });
+
+    it('AC-09 no message after a successful run, an API error, a throw, or outside Actions', async () => {
+      const variants: { env: WatchdogEnv; runs?: () => Response | Promise<Response> }[] = [
+        { env: GH, runs: runs({ id: 7, conclusion: 'success' }, { id: 6, conclusion: 'failure' }) },
+        { env: GH, runs: () => new Response('rate limited gh-secret', { status: 403 }) },
+        {
+          env: GH,
+          runs: () => {
+            throw new Error('fetch failed gh-secret');
+          },
+        },
+        { env: GH, runs: () => Response.json({ nope: true }) },
+        { env: ENV },
+        { env: { ...GH, GITHUB_REPOSITORY: '../x' } },
+      ];
+      for (const v of variants) {
+        const f = fakeFetch({ status: () => statusBody(minutesAgo(1)), runs: v.runs });
+        const l = logs();
+        expect(await runWatchdog({ env: v.env, fetch: f.fn, now: NOW, log: l.log })).toBe(0);
+        expect(f.calls.some((c) => c.url.includes('telegram'))).toBe(false);
+        expect(l.lines.join('\n')).not.toContain('gh-secret');
+      }
+    });
+
+    it('AC-09 a broken monitor never asks GitHub (alert only)', async () => {
+      const f = fakeFetch({ status: () => statusBody(minutesAgo(99)), runs: runs({ id: 7, conclusion: 'failure' }) });
+      expect(await runWatchdog({ env: GH, fetch: f.fn, now: NOW, log: () => {} })).toBe(1);
+      expect(f.calls.some((c) => c.url.startsWith('https://api.github.com/'))).toBe(false);
+      expect(f.calls.filter((c) => c.url.includes('telegram'))).toHaveLength(1);
+    });
   });
 });
