@@ -73,6 +73,7 @@ export const STATIC_SITES: string[] = [
   'https://polyglot-benchmark-lab.vercel.app/',
   'https://pomodoro-timer.bookchaowalit.com/',
   'https://popular-pages.bookchaowalit.com/',
+  'https://portfolio-site-web-ochre.vercel.app/',
   'https://press.bookchaowalit.com/',
   'https://projects-showcase.bookchaowalit.com/',
   'https://prompt-library.bookchaowalit.com/',
@@ -124,4 +125,5 @@ export const STATIC_SITES: string[] = [
   'https://uptime-monitor.bookchaowalit.com/',
   'https://visitor-map.bookchaowalit.com/',
   'https://webhook-tester.bookchaowalit.com/',
+  'https://wiki.bookchaowalit.com/',
 ];
