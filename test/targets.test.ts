@@ -198,7 +198,7 @@ describe('HEARTBEATS', () => {
   });
 
   it('watches the daily second copy of the R2 data buckets', () => {
-    expect(HEARTBEATS.find((h) => h.job === 'r2-buckets-mirror')?.maxAgeHours).toBe(26);
+    expect(HEARTBEATS.find((h) => h.job === 'r2-buckets-mirror')?.maxAgeHours).toBe(30);
   });
 
   it('watches the hourly event notifier with room for two missed runs', () => {

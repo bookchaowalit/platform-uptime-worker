@@ -308,10 +308,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   { job: 'db-backup-mirror', maxAgeHours: 26 },
   // Second copy of the R2 data buckets (data lake, media, bot state): beelink host
   // `r2-buckets-mirror.timer` copies them with a read-only bucket-scoped token, daily 04:30
-  // Asia/Bangkok, copy-only and versioned (changed objects keep the old copy 90 days). 26 h = one
-  // daily run plus two hours; ok:false (copy or hash check failed for a bucket) alerts at once.
-  // Runbook: platform-db-backup docs/runbook.md "Data buckets".
-  { job: 'r2-buckets-mirror', maxAgeHours: 26, since: '2026-11-29T15:00:00Z' },
+  // Asia/Bangkok, copy-only and versioned (changed objects keep the old copy 90 days). 30 h = one
+  // daily run plus the unit's 4 h timeout plus two hours (the heartbeat is sent only when the run ends);
+  // ok:false (copy or hash check failed for a bucket) alerts at once. since = first timer run
+  // (11-29 21:30 UTC) minus one day. Runbook: platform-db-backup docs/runbook.md "Data buckets".
+  { job: 'r2-buckets-mirror', maxAgeHours: 30, since: '2026-11-28T21:30:00Z' },
   // e-GP signed contracts → Bronze (data-lake-pipelines `deploy/homelab/gov-procurement`: Fedora homelab
   // systemd user timer daily 04:20 Asia/Bangkok, because opend.data.go.th answers 403 to GitHub-hosted
   // runners). 26 h = one daily run plus two hours; ok:false (API, storage, partial answer) alerts at once.
