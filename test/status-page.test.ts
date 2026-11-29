@@ -19,6 +19,7 @@ describe('SPEC-002 status page', () => {
   it('AC-01 maps known names to the product a customer knows; unknown names go to platform', () => {
     expect(productFor('habits-api')).toBe('life');
     expect(productFor('checkin-worker')).toBe('life');
+    expect(productFor('tracking-api')).toBe('life');
     expect(productFor('cash-flow-api')).toBe('finance');
     expect(productFor('finance-suite-api')).toBe('finance');
     expect(productFor('crm-api (agency-crm)')).toBe('crm');

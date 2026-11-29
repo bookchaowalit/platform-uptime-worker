@@ -24,7 +24,7 @@ export interface GroupDef {
 // Order is the display order. The first group whose pattern matches wins; `platform` is the fallback.
 export const GROUPS: GroupDef[] = [
   { id: 'life', th: 'ชีวิตประจำวัน', en: 'Life OS',
-    match: ['^(tasks|goals|habits|decisions|diary|health|time|learning|projects|roles-skills|operating)-api$', '^checkin-worker$', '^tracking\\.'] },
+    match: ['^(tasks|goals|habits|decisions|diary|health|time|learning|projects|roles-skills|operating|tracking)-api$', '^checkin-worker$', '^tracking\\.'] },
   { id: 'finance', th: 'การเงิน', en: 'Finance suite',
     match: ['^finance-', '^(transactions|budgets|cash-flow|reconciliations|business-assets|investments|liabilities|subscriptions|tax)-api$'] },
   { id: 'crm', th: 'CRM และงานขาย', en: 'CRM & sales',
