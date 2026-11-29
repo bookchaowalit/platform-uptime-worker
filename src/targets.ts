@@ -266,6 +266,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // run plus two hours; ok:false (copy failed or a target has no fresh manifest) alerts at once.
   // Runbook: platform-db-backup docs/runbook.md "Second copy".
   { job: 'db-backup-mirror', maxAgeHours: 26 },
+  // e-GP signed contracts → Bronze (data-lake-pipelines `deploy/homelab/gov-procurement`: Fedora homelab
+  // systemd user timer daily 04:20 Asia/Bangkok, because opend.data.go.th answers 403 to GitHub-hosted
+  // runners). 26 h = one daily run plus two hours; ok:false (API, storage, partial answer) alerts at once.
+  { job: 'gov-procurement', maxAgeHours: 26 },
 ]);
 
 // Two cron triggers split the targets (by a hash of the name, so adding a target never moves the
