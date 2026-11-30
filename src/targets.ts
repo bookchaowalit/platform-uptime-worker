@@ -339,11 +339,13 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   { job: 'nso-lfs', maxAgeHours: 26, since: '2026-11-30T22:10:00Z' },
   // Official Thai property datasets → Bronze → Gold marts (data-lake-pipelines `deploy/homelab/gov-procurement`,
   // `property-gov.timer` daily 05:40 Asia/Bangkok; sources asked at most weekly). 26 h = one daily run plus two hours;
-  // ok:false (a dataset with no copy, the marts or setup failed) alerts at once. First reporting run 2026-12-01.
-  { job: 'property-gov', maxAgeHours: 26, since: '2026-11-30T22:40:00Z' },
+  // ok:false (a dataset with no copy, the marts or setup failed) alerts at once. since = first reporting run
+  // (2026-12-01 05:40 Asia/Bangkok) minus a day, so a missed first run alerts two hours after it.
+  { job: 'property-gov', maxAgeHours: 26, since: '2026-11-29T22:40:00Z' },
   // Property appraisal site property-insights.pages.dev (data-lake-pipelines `.github/workflows/property-bi.yml`,
   // daily 01:00 UTC). 26 h = one daily run plus two hours; ok:false (build or deploy failed) alerts at once.
-  { job: 'property-bi', maxAgeHours: 26, since: '2026-12-01T01:00:00Z' },
+  // since = first reporting run (2026-12-01 01:00 UTC) minus a day.
+  { job: 'property-bi', maxAgeHours: 26, since: '2026-11-30T01:00:00Z' },
   // Weekly Thai remote-jobs report on Telegram (data-lake-pipelines `deploy/homelab/jobs-weekly-report`, same
   // homelab, Mondays 08:45 Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (Gold read, lake write
   // or Telegram send failed) alerts at once.
