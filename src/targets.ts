@@ -332,6 +332,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Weekly Thai e-GP digest on Telegram (same homelab, `gov-procurement-digest.timer`, Mondays 08:30
   // Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (lake read or Telegram send failed) alerts at once.
   { job: 'gov-procurement-digest', maxAgeHours: 192 },
+  // NSO Labour Force Survey tables → Bronze for the jobs Thai pay × growth page (data-lake-pipelines
+  // `deploy/homelab/gov-procurement`, `nso-lfs.timer` daily 05:10 Asia/Bangkok; the NSO refuses GitHub-hosted
+  // runners). 26 h = one daily run plus two hours; ok:false (NSO answered badly and the Bronze copy was used,
+  // or no copy at all) alerts at once. First timed run 2026-12-01 05:10 Asia/Bangkok; since gives it a full window.
+  { job: 'nso-lfs', maxAgeHours: 26, since: '2026-11-30T22:10:00Z' },
   // Weekly Thai remote-jobs report on Telegram (data-lake-pipelines `deploy/homelab/jobs-weekly-report`, same
   // homelab, Mondays 08:45 Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (Gold read, lake write
   // or Telegram send failed) alerts at once.
