@@ -32,7 +32,7 @@ function fakeFetch(opts: {
     const url = String(input);
     calls.push({ url, init });
     if (url.startsWith('https://api.github.com/')) return (opts.runs ?? (() => new Response('no', { status: 500 })))();
-    if (url.startsWith('https://api.telegram.org/')) return (opts.telegram ?? (() => new Response('{}')))();
+    if (url.startsWith('https://api.telegram.org/')) return (opts.telegram ?? (() => Response.json({ ok: true })))();
     if (url.startsWith('https://ntfy.test/')) return (opts.ntfy ?? (() => new Response('{}')))();
     if (url === ENV.HEARTBEAT_URL) return (opts.heartbeat ?? (() => Response.json({ recorded: true })))();
     if (url === ENV.STATUS_URL) return (opts.status ?? (() => new Response('nope', { status: 500 })))();
@@ -120,6 +120,7 @@ describe('runWatchdog', () => {
   it('AC-05 Telegram failure or missing config still exits 1 and never logs a secret', async () => {
     const variants: { env: WatchdogEnv; telegram?: () => Response }[] = [
       { env: ENV, telegram: () => new Response('{"description":"Unauthorized tg-secret"}', { status: 401 }) },
+      { env: ENV, telegram: () => Response.json({ ok: false, description: 'Unauthorized tg-secret' }) },
       {
         env: ENV,
         telegram: () => {
@@ -134,7 +135,7 @@ describe('runWatchdog', () => {
       const l = logs();
       expect(await runWatchdog({ env: v.env, fetch: f.fn, now: NOW, log: l.log })).toBe(1);
       const out = l.lines.join('\n');
-      expect(out).toMatch(/telegram/i);
+      expect(out).toContain('telegram: alert NOT sent');
       expect(out).not.toContain('tg-secret');
       expect(out).not.toContain('hb-secret');
     }

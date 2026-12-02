@@ -1,6 +1,8 @@
 // SPEC-003: daily sweep of the static sites (src/static-sites.ts, generated from the solo-empire
 // coverage registry). Runs on a GitHub-hosted runner (scripts/static-sweep.ts); not bundled into
-// the Worker. No imports, so Node can run it straight from TypeScript.
+// the Worker. The explicit extension lets Node run this from TypeScript.
+
+import { telegramAccepted } from './telegram.ts';
 
 const SITE_TIMEOUT_MS = 15_000;
 const POST_TIMEOUT_MS = 15_000;
@@ -144,7 +146,7 @@ async function sendTelegram(env: SweepEnv, text: string, fetchFn: typeof fetch):
       body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    return res.ok;
+    return await telegramAccepted(res);
   } catch {
     // The error message can contain the request URL, which holds the bot token: never log it.
     return false;
