@@ -32,6 +32,9 @@ Cloudflare Worker that monitors your services 24/7 on the **free tier**.
 - `/` (SPEC-002): public status page for customers, Thai first, services grouped by product (Life OS, Finance, CRM, AI, data, platform, websites) with an overall verdict; stale probes show as "no recent data". Linked from SaaS footers.
 - `/status`: public JSON limited to own services, without URLs or errors. With
   `Authorization: Bearer <MONITOR_TOKEN>` it returns everything, heartbeats included.
+- A successful heartbeat with a newer `bronze_snapshot.observed_at` or `snapshot_date` persists immediately.
+  Repeated evidence can reuse the existing record during the write grace, and an older Bronze observation
+  preserves the newer stored success.
 - `/check?shard=0|1` (token-protected) probes one shard right away and reports, read-only: it never writes state or sends alerts.
 - Each shard stores only the targets it owns, and `/status` reads every target from its own shard,
   with `stale: true` when the last probe is older than 30 minutes (2.5 hours for sleeping services).

@@ -239,6 +239,18 @@ async function handleManualCheck(request: Request, env: Env): Promise<Response> 
   return Response.json(await runShard(env, shard, { readOnly: true }));
 }
 
+function bronzeObservationTime(detail: unknown, receivedAt: number): number {
+  if (!detail || typeof detail !== 'object' || !('bronze_snapshot' in detail)) return -Infinity;
+  const proof = detail.bronze_snapshot;
+  if (!proof || typeof proof !== 'object') return -Infinity;
+  const marker = 'observed_at' in proof ? proof.observed_at : 'snapshot_date' in proof ? proof.snapshot_date : null;
+  if (typeof marker !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:Z|\+00:00))?$/.test(marker)) {
+    return -Infinity;
+  }
+  const when = Date.parse(marker);
+  return when <= receivedAt ? when : -Infinity;
+}
+
 async function handleHeartbeat(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'POST') return Response.json({ error: 'Use POST' }, { status: 405 });
   const job = url.pathname.slice('/heartbeat/'.length);
@@ -304,10 +316,16 @@ async function handleHeartbeat(request: Request, env: Env, url: URL): Promise<Re
         ...(held ? { held } : {}),
         ...(parked ? { parked } : {}),
       };
-  const fresh = ok && last?.ok === true && now.getTime() - Date.parse(last.at) < heartbeatGraceHours(spec) * 3_600_000;
+  const receivedAt = now.getTime();
+  const incomingBronze = bronzeObservationTime(detail, receivedAt);
+  const storedBronze = bronzeObservationTime(last?.detail, receivedAt);
+  const replay = Number.isFinite(incomingBronze) && incomingBronze < storedBronze;
+  const withinGrace = last && receivedAt - Date.parse(last.at) < heartbeatGraceHours(spec) * 3_600_000;
+  // A success that advances the Bronze observation must be stored even during the write grace.
+  const reuse = ok && last?.ok === true && (replay || (withinGrace && incomingBronze <= storedBronze));
   // KV allows one write per second per key and can refuse (429); it is retried once and then reported
   // as not recorded.
-  const stored = fresh || (await putRetry(env, heartbeatKey(job), JSON.stringify(record)));
+  const stored = reuse || (await putRetry(env, heartbeatKey(job), JSON.stringify(record)));
   if (stored && recover) await noteRecovery(env, job, last!.parked === true || backlog);
   // Neither sent nor parked: answer 503 so the job reports again instead of the alert vanishing.
   if (!alerted) return Response.json({ recorded: stored, alerted: false }, { status: 503 });
