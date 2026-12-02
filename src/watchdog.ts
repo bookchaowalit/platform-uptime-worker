@@ -5,8 +5,9 @@
 // reads the public /status and alerts Telegram directly. On a healthy check it posts the heartbeat
 // `monitor-watchdog`, so the Worker reports in turn when the watchdog stops.
 //
-// Not bundled into the Worker (nothing in worker.ts imports it). No imports, so Node can run it
-// straight from TypeScript.
+// Not bundled into the Worker. The explicit extension lets Node run this from TypeScript.
+
+import { telegramAccepted } from './telegram.ts';
 
 /** 5-minute crons plus the 60 s public edge cache, with a wide margin. */
 export const STALE_AFTER_MINUTES = 30;
@@ -170,7 +171,7 @@ async function sendTelegram(env: WatchdogEnv, text: string, fetchFn: WatchdogDep
       body: JSON.stringify({ chat_id: chat, text: `[monitor-watchdog] ${text}`, disable_web_page_preview: true }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    return res.ok;
+    return await telegramAccepted(res);
   } catch {
     // The error message can contain the request URL, which holds the bot token: never log it.
     return false;

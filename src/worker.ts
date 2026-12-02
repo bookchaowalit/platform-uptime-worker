@@ -31,6 +31,7 @@ import { HEARTBEATS, SHARDS, TARGETS, type Target } from './targets';
 import { withOptionalSentry, type WorkerHandler } from './sentry';
 import { STATUS_PAGE, STATUS_PAGE_HEADERS } from './status-page';
 import { maybeGatewayReport, REPORT_CRON } from './gateway-report';
+import { telegramAccepted } from './telegram.ts';
 
 export interface Env {
   MONITOR_KV: KVNamespace;
@@ -377,21 +378,35 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
   if (shard === 0) {
     const records: Record<string, HeartbeatRecord | null> = {};
     const alerted: Record<string, string | null> = {};
+    const readable = [];
     for (const h of HEARTBEATS) {
-      records[h.job] = await env.MONITOR_KV.get<HeartbeatRecord>(heartbeatKey(h.job), 'json');
-      alerted[h.job] = await env.MONITOR_KV.get(staleKey(h.job));
+      try {
+        const record = await env.MONITOR_KV.get<HeartbeatRecord>(heartbeatKey(h.job), 'json');
+        if (record !== null && (typeof record.ok !== 'boolean' || typeof record.at !== 'string' || !Number.isFinite(Date.parse(record.at)))) {
+          throw new TypeError('Invalid heartbeat record');
+        }
+        const marker = await env.MONITOR_KV.get(staleKey(h.job));
+        if (marker !== null && !Number.isFinite(Date.parse(marker))) throw new TypeError('Invalid heartbeat stale marker');
+        records[h.job] = record;
+        alerted[h.job] = marker;
+        readable.push(h);
+      } catch (error) {
+        console.error('Heartbeat KV read failed', h.job, error instanceof Error ? error.name : 'unknown error');
+      }
     }
-    for (const spec of staleHeartbeats(HEARTBEATS, records, alerted, now)) {
+    for (const spec of staleHeartbeats(readable, records, alerted, now)) {
       const last = records[spec.job]?.at;
       fresh.push(`🟡 ${spec.job} ไม่รายงานเกิน ${spec.maxAgeHours} ชม. · ${last ? `ล่าสุด ${bangkokTime(last)}` : 'ยังไม่เคยรายงาน'}`);
       staleMarks.push(spec.job);
     }
-    // A failed summary write only leaves the public status a run behind; it never blocks alerts.
-    try {
-      const summary = JSON.stringify(jobsSummary(HEARTBEATS, records, now));
-      if ((await env.MONITOR_KV.get(JOBS_SUMMARY_KEY)) !== summary) await env.MONITOR_KV.put(JOBS_SUMMARY_KEY, summary);
-    } catch {
-      /* next run retries */
+    // Publish only complete job summaries. Other probes and alerts continue during a KV fault.
+    if (readable.length === HEARTBEATS.length) {
+      try {
+        const summary = JSON.stringify(jobsSummary(HEARTBEATS, records, now));
+        if ((await env.MONITOR_KV.get(JOBS_SUMMARY_KEY)) !== summary) await env.MONITOR_KV.put(JOBS_SUMMARY_KEY, summary);
+      } catch {
+        /* next run retries */
+      }
     }
   }
 
@@ -414,7 +429,13 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
   // A sleeping service is probed once an hour; that probe time must land, or it looks unprobed.
   const sleeperProbed = targets.some((t) => t.sleeps);
   if (changed || due || sleeperProbed) await env.MONITOR_KV.put(stateKey(shard), JSON.stringify({ ...next, writtenAt: now.toISOString() }));
-  await Promise.all(staleMarks.map((job) => env.MONITOR_KV.put(staleKey(job), now.toISOString())));
+  await Promise.all(staleMarks.map(async (job) => {
+    try {
+      await env.MONITOR_KV.put(staleKey(job), now.toISOString());
+    } catch (error) {
+      console.error('Heartbeat stale marker write failed', job, error instanceof Error ? error.name : 'unknown error');
+    }
+  }));
 
   // Parked failed-run alerts: each key is deleted only after Telegram accepted that alert.
   if (shard === 0 && !pendingAlerts.length) {
@@ -528,8 +549,9 @@ async function sendTelegram(env: Env, text: string): Promise<boolean> {
       // Bounded here too, so no caller can send a text Telegram refuses (limit 4 096).
       body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: `[monitor] ${bounded(text)}`, disable_web_page_preview: true }),
     });
-    if (!response.ok) console.error('Telegram send failed', response.status);
-    return response.ok;
+    const accepted = await telegramAccepted(response);
+    if (!accepted) console.error('Telegram send not confirmed', response.status);
+    return accepted;
   } catch (error) {
     // Name only: a fetch error message can carry the request URL, which holds the bot token.
     console.error('Telegram send failed', error instanceof Error ? error.name : 'unknown error');

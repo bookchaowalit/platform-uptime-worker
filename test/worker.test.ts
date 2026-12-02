@@ -59,6 +59,7 @@ let kv: MemoryKV;
 let cache: MemoryCache;
 let telegram: string[];
 let telegramUp: boolean;
+let telegramReply: (() => Response) | undefined;
 let probed: string[];
 let failing: Set<string>;
 
@@ -92,6 +93,7 @@ beforeEach(() => {
   cache = new MemoryCache();
   telegram = [];
   telegramUp = true;
+  telegramReply = undefined;
   probed = [];
   failing = new Set();
   vi.stubGlobal('caches', { default: cache });
@@ -103,6 +105,7 @@ beforeEach(() => {
         if (!telegramUp) return new Response('down', { status: 502 });
         const text = JSON.parse(String(init?.body)).text as string;
         if (text.length > 4096 || text.includes('REFUSE')) return new Response('bad request', { status: 400 });
+        if (telegramReply) return telegramReply();
         telegram.push(text);
         return Response.json({ ok: true });
       }
@@ -524,6 +527,31 @@ describe('scheduled', () => {
     expect(JSON.parse(kv.store.get('state:1')!).pendingAlerts).toEqual([]);
   });
 
+  it.each([
+    ['a rejected JSON response', () => Response.json({ ok: false, description: 'private provider text' })],
+    ['an invalid JSON response', () => new Response('<html>unavailable</html>')],
+    ['an empty JSON receipt', () => Response.json(null)],
+    ['a non-boolean receipt', () => Response.json({ ok: 'true' })],
+  ])('keeps a heartbeat alert through HTTP 200 with %s until Telegram accepts it', async (_name, reply) => {
+    vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
+    for (const h of HEARTBEATS) await kv.put(`hb:${h.job}`, JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true }));
+    telegramReply = reply;
+    const res = await call(request('/heartbeat/db-backup', {
+      method: 'POST', headers: bearer(HEARTBEAT_TOKEN), body: JSON.stringify({ ok: false, failed: ['fixture'] }),
+    }));
+    expect(await res.json()).toEqual({ recorded: true });
+    const keys = [...kv.store.keys()].filter((key) => key.startsWith('hbalert:db-backup:'));
+    expect(keys).toHaveLength(1);
+    await runCron('*/5 * * * *');
+    expect(kv.store.has(keys[0])).toBe(true);
+    expect(telegram).toEqual([]);
+    telegramReply = undefined;
+    await runCron('*/5 * * * *');
+    expect(kv.store.has(keys[0])).toBe(false);
+    expect(telegram).toEqual(['[monitor] 🔴 db-backup รันไม่ผ่าน: fixture']);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('private provider text');
+  });
+
   it('a parked alert Telegram refuses does not block the next one', async () => {
     vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
     for (const h of HEARTBEATS) await kv.put(`hb:${h.job}`, JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true }));
@@ -687,6 +715,56 @@ describe('scheduled', () => {
     vi.setSystemTime(new Date('2026-10-23T10:12:00Z'));
     await runCron('*/5 * * * *');
     expect(telegram.length).toBe(2);
+  });
+
+  it.each(['record', 'record shape', 'marker', 'marker shape'] as const)('continues shard 0 when one heartbeat %s is unavailable', async (fault) => {
+    vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
+    const healthy = JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true });
+    for (const h of HEARTBEATS) if (h.job !== 'db-backup') await kv.put(`hb:${h.job}`, healthy);
+    const previousSummary = JSON.stringify({ total: HEARTBEATS.length, late: [], failed: [] });
+    await kv.put('hb-summary', previousSummary);
+    await kv.put('hbalert:job-capture:1:a', '🔴 parked incident');
+    const errors = vi.mocked(console.error);
+    if (fault === 'record') await kv.put('hb:job-capture', 'not valid heartbeat JSON');
+    if (fault === 'record shape') await kv.put('hb:job-capture', JSON.stringify({ at: 'invalid date', ok: 'true' }));
+    if (fault === 'marker shape') await kv.put('hbstale:job-capture', 'invalid date');
+    const get = kv.get.bind(kv);
+    const reads = vi.spyOn(kv, 'get').mockImplementation((key, type) => {
+      if (fault === 'marker' && key === 'hbstale:job-capture') throw new Error('private KV failure');
+      return get(key, type);
+    });
+    await runCron('*/5 * * * *');
+    expect(kv.store.get('hb-summary')).toBe(previousSummary);
+    expect(kv.store.has('state:0')).toBe(true);
+    expect(kv.store.get('hbstale:job-capture')).toBe(fault === 'marker shape' ? 'invalid date' : undefined);
+    expect(telegram).toEqual([
+      '[monitor] 🟡 db-backup ไม่รายงานเกิน 26 ชม. · ยังไม่เคยรายงาน',
+      '[monitor] 🔴 parked incident',
+    ]);
+    expect(errors).toHaveBeenCalled();
+    expect(JSON.stringify(errors.mock.calls)).not.toContain('private KV failure');
+    reads.mockRestore();
+    await kv.put('hb:job-capture', healthy);
+    if (fault === 'marker shape') await kv.delete('hbstale:job-capture');
+    vi.setSystemTime(new Date('2026-10-23T10:12:00Z'));
+    await runCron('*/5 * * * *');
+    expect(JSON.parse(kv.store.get('hb-summary')!).late).toEqual(['db-backup']);
+    expect(telegram).toHaveLength(2);
+  });
+
+  it('drains parked alerts even if a stale marker cannot be written', async () => {
+    vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
+    for (const h of HEARTBEATS) if (h.job !== 'db-backup') await kv.put(`hb:${h.job}`, JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true }));
+    await kv.put('hbalert:job-capture:1:a', '🔴 parked incident');
+    const put = kv.put.bind(kv);
+    vi.spyOn(kv, 'put').mockImplementation((key, value) => {
+      if (key === 'hbstale:db-backup') throw new Error('temporary write failure');
+      return put(key, value);
+    });
+    await runCron('*/5 * * * *');
+    expect(kv.store.has('state:0')).toBe(true);
+    expect(kv.store.has('hbalert:job-capture:1:a')).toBe(false);
+    expect(telegram.at(-1)).toBe('[monitor] 🔴 parked incident');
   });
 });
 
