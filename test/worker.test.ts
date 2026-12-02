@@ -407,6 +407,38 @@ describe('/heartbeat/<job>', () => {
     expect(kv.puts).toEqual(['hb:job-capture']);
   });
 
+  it('records a new verified Bronze observation during grace and keeps it over a replay', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T19:28:37Z'));
+    const previous = { observed_at: '2026-12-02T18:25:59+00:00', datasets: { feed_items: 7, feed_runs: 8 } };
+    const current = { observed_at: '2026-12-02T19:26:01Z', datasets: { feed_items: 9, feed_runs: 10 } };
+    await kv.put('hb:open-feeds', JSON.stringify({
+      at: '2026-12-02T18:32:37Z', ok: true, detail: { bronze_snapshot: previous },
+    }));
+    kv.puts = [];
+    const accepted = await call(beat('open-feeds', { ok: true, bronze_snapshot: current }));
+    expect(await accepted.json()).toEqual({ recorded: true });
+    expect(kv.puts).toEqual(['hb:open-feeds']);
+    expect(JSON.parse(kv.store.get('hb:open-feeds')!).detail.bronze_snapshot).toEqual(current);
+
+    await call(beat('open-feeds', { ok: true, bronze_snapshot: current }));
+    vi.setSystemTime(new Date('2026-12-02T21:00:00Z'));
+    await call(beat('open-feeds', { ok: true, bronze_snapshot: previous }));
+    expect(kv.puts).toEqual(['hb:open-feeds']);
+    expect(JSON.parse(kv.store.get('hb:open-feeds')!).detail.bronze_snapshot).toEqual(current);
+  });
+
+  it('records the first verified daily Bronze snapshot during grace', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T03:25:00Z'));
+    await kv.put('hb:github-activity', JSON.stringify({ at: '2026-12-02T03:12:00Z', ok: true }));
+    kv.puts = [];
+    const snapshot = { snapshot_date: '2026-12-02', datasets: { github_repos: 4, github_events: 0 } };
+    await call(beat('github-activity', { ok: true, bronze_snapshot: snapshot }));
+    expect(kv.puts).toEqual(['hb:github-activity']);
+    expect(JSON.parse(kv.store.get('hb:github-activity')!).detail.bronze_snapshot).toEqual(snapshot);
+  });
+
   it('always writes a failed run and the first good run after it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-12T12:00:00Z'));
