@@ -2,7 +2,7 @@
 // coverage registry). Runs on a GitHub-hosted runner (scripts/static-sweep.ts); not bundled into
 // the Worker. The explicit extension lets Node run this from TypeScript.
 
-import { telegramAccepted } from './telegram.ts';
+import { responseHasReceipt } from './receipt.ts';
 
 const SITE_TIMEOUT_MS = 15_000;
 const POST_TIMEOUT_MS = 15_000;
@@ -126,8 +126,9 @@ export async function runSweep({ sites, env, fetch: fetchFn, log }: SweepDeps): 
       ),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    log(res.ok ? 'heartbeat: recorded' : `heartbeat: HTTP ${res.status}, not recorded`);
-    if (!res.ok) return 1;
+    const recorded = await responseHasReceipt(res, 'recorded');
+    log(recorded ? 'heartbeat: recorded' : `heartbeat: HTTP ${res.status}, not recorded`);
+    if (!recorded) return 1;
   } catch (err) {
     log(`heartbeat: ${err instanceof Error ? err.name : 'unknown error'}, not recorded`);
     return 1;
@@ -146,7 +147,7 @@ async function sendTelegram(env: SweepEnv, text: string, fetchFn: typeof fetch):
       body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    return await telegramAccepted(res);
+    return await responseHasReceipt(res, 'ok');
   } catch {
     // The error message can contain the request URL, which holds the bot token: never log it.
     return false;

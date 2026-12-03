@@ -1,6 +1,6 @@
 // Node runs this file directly (type stripping), so imports name the .ts file.
 import { sendBackup, type BackupEnv } from './backup.ts';
-import { telegramAccepted } from './telegram.ts';
+import { responseHasReceipt } from './receipt.ts';
 
 // External watchdog for the uptime monitor (specs/001-monitor-watchdog/spec.md).
 //
@@ -104,7 +104,7 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
       body: JSON.stringify({ ok: true, checkedAt: now.toISOString() }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    if (!res.ok) {
+    if (!(await responseHasReceipt(res, 'recorded'))) {
       log(`heartbeat: HTTP ${res.status}, not recorded`);
       return 1;
     }
@@ -180,7 +180,7 @@ async function sendTelegram(env: WatchdogEnv, text: string, fetchFn: WatchdogDep
       body: JSON.stringify({ chat_id: chat, text: `[monitor-watchdog] ${text}`, disable_web_page_preview: true }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    return await telegramAccepted(res);
+    return await responseHasReceipt(res, 'ok');
   } catch {
     // The error message can contain the request URL, which holds the bot token: never log it.
     return false;

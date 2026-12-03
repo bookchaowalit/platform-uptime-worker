@@ -72,7 +72,7 @@ Constants: `STALE_AFTER_MINUTES = 30` (5-minute crons plus a 60 s edge cache, wi
 - **Test:** `test/targets.test.ts > "AC-07 ..."` · unit
 
 ### AC-08 — Heartbeat failure does not hide a healthy check
-- **Given** the check is healthy but the heartbeat POST fails or `HEARTBEAT_TOKEN` is missing
+- **Given** the check is healthy but the heartbeat POST fails, the response lacks a boolean `recorded: true`, or `HEARTBEAT_TOKEN` is missing
 - **Then** no Telegram message is sent (the Worker reports the missing heartbeat after 6 h), and the exit code is 1 so the run shows red
 - **Test:** `test/watchdog.test.ts > "AC-08 ..."` · unit
 
@@ -86,7 +86,7 @@ Constants: `STALE_AFTER_MINUTES = 30` (5-minute crons plus a 60 s edge cache, wi
 | Interface | Change | Contract |
 |---|---|---|
 | `GET https://monitor.bookchaowalit.com/status` | read only | `{ results: [{ name, checkedAt? }], timestamp }` (public, edge-cached 60 s) |
-| `POST /heartbeat/monitor-watchdog` | new job | Bearer `HEARTBEAT_TOKEN`, body `{"ok":true}` |
+| `POST /heartbeat/monitor-watchdog` | new job | Bearer `HEARTBEAT_TOKEN`, body `{"ok":true}`. Success requires HTTP 2xx with a JSON `{"recorded":true}` receipt. |
 | Telegram `sendMessage` | new caller | `book_noti_bot`, same chat as the Worker, text prefixed `[monitor-watchdog]` |
 | GitHub secrets | new | `HEARTBEAT_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (values from Infisical, never printed) |
 
