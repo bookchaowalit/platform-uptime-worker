@@ -31,7 +31,7 @@ import { HEARTBEATS, SHARDS, TARGETS, type Target } from './targets';
 import { withOptionalSentry, type WorkerHandler } from './sentry';
 import { STATUS_PAGE, STATUS_PAGE_HEADERS } from './status-page';
 import { maybeGatewayReport, REPORT_CRON } from './gateway-report';
-import { telegramAccepted } from './telegram.ts';
+import { responseHasReceipt } from './receipt.ts';
 
 export interface Env {
   MONITOR_KV: KVNamespace;
@@ -549,7 +549,7 @@ async function sendTelegram(env: Env, text: string): Promise<boolean> {
       // Bounded here too, so no caller can send a text Telegram refuses (limit 4 096).
       body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: `[monitor] ${bounded(text)}`, disable_web_page_preview: true }),
     });
-    const accepted = await telegramAccepted(response);
+    const accepted = await responseHasReceipt(response, 'ok');
     if (!accepted) console.error('Telegram send not confirmed', response.status);
     return accepted;
   } catch (error) {

@@ -7,7 +7,7 @@
 //
 // Not bundled into the Worker. The explicit extension lets Node run this from TypeScript.
 
-import { telegramAccepted } from './telegram.ts';
+import { responseHasReceipt } from './receipt.ts';
 
 /** 5-minute crons plus the 60 s public edge cache, with a wide margin. */
 export const STALE_AFTER_MINUTES = 30;
@@ -98,7 +98,7 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
       body: JSON.stringify({ ok: true, checkedAt: now.toISOString() }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    if (!res.ok) {
+    if (!(await responseHasReceipt(res, 'recorded'))) {
       log(`heartbeat: HTTP ${res.status}, not recorded`);
       return 1;
     }
@@ -171,7 +171,7 @@ async function sendTelegram(env: WatchdogEnv, text: string, fetchFn: WatchdogDep
       body: JSON.stringify({ chat_id: chat, text: `[monitor-watchdog] ${text}`, disable_web_page_preview: true }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
-    return await telegramAccepted(res);
+    return await responseHasReceipt(res, 'ok');
   } catch {
     // The error message can contain the request URL, which holds the bot token: never log it.
     return false;
