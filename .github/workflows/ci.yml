@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   node:
-    uses: bookchaowalit/platform-ci-workflows/.github/workflows/ci-node.yml@87dc5e1c7e0416886a6371d5a101bb2ccba38edd # v1.1.1
+    uses: bookchaowalit/platform-ci-workflows/.github/workflows/ci-node.yml@973c96dfa22eb08533501950fe24a1f8a6d07946 # test and coverage gate canary
     with:
       node-version: "22"
       require-tests: true # ADR-0004: fail if the test script disappears
