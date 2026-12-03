@@ -9,6 +9,7 @@ import { HEARTBEATS, SHARDS, TARGETS } from '../src/targets';
 const ORIGIN = 'https://monitor.test';
 const MONITOR_TOKEN = 'monitor-secret';
 const HEARTBEAT_TOKEN = 'heartbeat-secret';
+const APPLE_HEALTH_RECEIPT_TOKEN = 'apple-receipt-secret';
 
 class MemoryKV {
   store = new Map<string, string>();
@@ -68,6 +69,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     MONITOR_KV: kv as unknown as KVNamespace,
     MONITOR_TOKEN,
     HEARTBEAT_TOKEN,
+    APPLE_HEALTH_RECEIPT_TOKEN,
     TELEGRAM_BOT_TOKEN: '123:test',
     TELEGRAM_CHAT_ID: '42',
     ...overrides,
@@ -266,6 +268,70 @@ describe('/heartbeat/<job>', () => {
 
   it('rejects unknown jobs', async () => {
     expect((await call(beat('not-a-job', { ok: true }))).status).toBe(404);
+  });
+
+  it('records a private date-only receipt with bounded retention and no alert', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T17:05:00Z')); // 00:05 on 3 December in Bangkok
+    const put = vi.spyOn(kv, 'put');
+    try {
+      const res = await call(beat('apple-health-ingest', { day: '2026-12-02' }, APPLE_HEALTH_RECEIPT_TOKEN));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ recorded: true });
+      const key = 'hb:apple-health-ingest:2026-12-02';
+      expect(JSON.parse(kv.store.get(key)!)).toEqual({
+        at: '2026-12-02T17:05:00.000Z', day: '2026-12-02', ok: true,
+      });
+      expect(put).toHaveBeenCalledWith(key, expect.any(String), { expirationTtl: 7 * 86_400 });
+      for (const headers of [{}, bearer(MONITOR_TOKEN)]) {
+        const status = await call(request('/status', { headers }));
+        expect(await status.text()).not.toContain('apple-health-ingest');
+      }
+      expect(telegram).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects unauthorized, malformed, backfilled and future Apple Health receipts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
+    try {
+      const valid = { day: '2026-12-02' };
+      expect((await call(beat('apple-health-ingest', valid))).status).toBe(401);
+      expect((await call(beat('apple-health-ingest', valid, MONITOR_TOKEN))).status).toBe(401);
+      expect((await call(beat('db-backup', { ok: true }, APPLE_HEALTH_RECEIPT_TOKEN))).status).toBe(401);
+      expect((await call(beat('apple-health-ingest', valid, APPLE_HEALTH_RECEIPT_TOKEN),
+        makeEnv({ APPLE_HEALTH_RECEIPT_TOKEN: undefined }))).status).toBe(503);
+      for (const body of [null, [], {}, { day: '2026-12-01' }, { day: '2026-12-03' },
+        { day: '2026-12-02', value: 17 }]) {
+        expect((await call(beat('apple-health-ingest', body, APPLE_HEALTH_RECEIPT_TOKEN))).status).toBe(400);
+      }
+      expect((await call(request('/heartbeat/apple-health-ingest', {
+        method: 'POST', headers: bearer(APPLE_HEALTH_RECEIPT_TOKEN), body: 'invalid',
+      }))).status).toBe(400);
+      expect(kv.puts).toEqual([]);
+      expect(telegram).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not acknowledge or alert on an Apple Health receipt that could not be stored', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
+    const put = vi.spyOn(kv, 'put').mockRejectedValue(new Error('test-only KV error'));
+    const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await call(beat('apple-health-ingest', { day: '2026-12-02' }, APPLE_HEALTH_RECEIPT_TOKEN));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ recorded: false });
+      expect(put).toHaveBeenCalledTimes(2);
+      expect(telegram).toEqual([]);
+    } finally {
+      logger.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('records a successful run without alerting', async () => {
