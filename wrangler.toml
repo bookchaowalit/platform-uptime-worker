@@ -15,7 +15,8 @@ routes = [{ pattern = "monitor.bookchaowalit.com", custom_domain = true }]
 [triggers]
 crons = ["*/5 * * * *", "2-59/5 * * * *", "*/10 1 * * *"]  # the last one: daily gateway report (retries within 01:xx)
 
-# Target state and job heartbeats.
+# Target state and job heartbeats. The private Apple Health receipt has a separate
+# APPLE_HEALTH_RECEIPT_TOKEN secret that is shared only with the Check-in Worker.
 [[kv_namespaces]]
 binding = "MONITOR_KV"
 id = "214d9f79913b4f18ad80e942836844b3"

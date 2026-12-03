@@ -42,6 +42,7 @@ export interface Env extends BackupEnv {
   MONITOR_KV: KVNamespace;
   MONITOR_TOKEN?: string;
   HEARTBEAT_TOKEN?: string;
+  APPLE_HEALTH_RECEIPT_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
   /** Sentry error reporting; unset = Sentry stays off and the handler runs exactly as before. */
@@ -61,6 +62,8 @@ const PROBE_CONCURRENCY = 6;
 
 const stateKey = (shard: number) => `state:${shard}`;
 const heartbeatKey = (job: string) => `hb:${job}`;
+const APPLE_HEALTH_RECEIPT = 'apple-health-ingest';
+const APPLE_HEALTH_RETENTION_SECONDS = 7 * 86_400;
 const staleKey = (job: string) => `hbstale:${job}`;
 // Names of late or failed jobs for the public status, rewritten by shard 0 only when it changes.
 const JOBS_SUMMARY_KEY = 'hb-summary';
@@ -238,10 +241,11 @@ async function handleManualCheck(request: Request, env: Env): Promise<Response> 
 
 async function handleHeartbeat(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'POST') return Response.json({ error: 'Use POST' }, { status: 405 });
-  if (!env.HEARTBEAT_TOKEN?.trim()) return Response.json({ error: 'Heartbeats are disabled' }, { status: 503 });
-  if (!authorized(request, env.HEARTBEAT_TOKEN)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
-
   const job = url.pathname.slice('/heartbeat/'.length);
+  const token = job === APPLE_HEALTH_RECEIPT ? env.APPLE_HEALTH_RECEIPT_TOKEN : env.HEARTBEAT_TOKEN;
+  if (!token?.trim()) return Response.json({ error: 'Heartbeats are disabled' }, { status: 503 });
+  if (!authorized(request, token)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  if (job === APPLE_HEALTH_RECEIPT) return recordAppleHealthReceipt(request, env);
   if (!HEARTBEATS.some((h) => h.job === job)) return Response.json({ error: 'Unknown job' }, { status: 404 });
 
   let detail: unknown = null;
@@ -347,10 +351,25 @@ function failedList(detail: unknown): string {
   return Array.isArray(failed) ? failed.map(String).join(', ') : '';
 }
 
-async function putRetry(env: Env, key: string, value: string): Promise<boolean> {
+/** Date-only receipts stay outside the public job totals and the alerting loop. */
+async function recordAppleHealthReceipt(request: Request, env: Env): Promise<Response> {
+  const body: unknown = await request.json().catch(() => null);
+  const now = new Date();
+  const day = new Date(now.getTime() + (7 - 24) * 3_600_000).toISOString().slice(0, 10);
+  if (!body || typeof body !== 'object' || !('day' in body) || body.day !== day || Object.keys(body).length !== 1) {
+    return Response.json({ error: 'Invalid receipt day' }, { status: 400 });
+  }
+  const recorded = await putRetry(
+    env, heartbeatKey(`${APPLE_HEALTH_RECEIPT}:${day}`), JSON.stringify({ at: now.toISOString(), day, ok: true }),
+    { expirationTtl: APPLE_HEALTH_RETENTION_SECONDS },
+  );
+  return Response.json({ recorded }, { status: recorded ? 200 : 503 });
+}
+
+async function putRetry(env: Env, key: string, value: string, options?: KVNamespacePutOptions): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await env.MONITOR_KV.put(key, value);
+      await env.MONITOR_KV.put(key, value, options);
       return true;
     } catch (error) {
       console.error('KV write failed', error instanceof Error ? error.name : 'unknown error');

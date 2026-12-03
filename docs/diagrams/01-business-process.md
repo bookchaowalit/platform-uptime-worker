@@ -64,6 +64,7 @@ Sources: `src/worker.ts`, `src/monitor.ts`, `src/targets.ts`, `src/watchdog.ts`,
 | G1 | both shard crons stop = nobody notices → outside check reads `/status` and Worker watches it back | done | claude | `specs/001-monitor-watchdog/spec.md`, `.github/workflows/watchdog.yml`, `src/watchdog.ts`, heartbeat `monitor-watchdog` in `src/targets.ts` |
 | G2 | `PRODUCT.md` says 52 targets / 31 sleeping and lists 9 heartbeat jobs → matches code (61 / 36 / 43 jobs) | todo | claude | `PRODUCT.md` "What works today" vs `src/targets.ts` |
 | G3 | no written To-Be for the free-plan limits (public `/status` KV flood, third shard past ~70 targets) → owner picks a target or accepts the limits | decide | owner | `README.md` "Known limits"; ADR-0002 |
+| G4 | Apple Health ingest has no private freshness evidence → receive a date-only receipt under its own token and retain it for seven days | doing | platform-uptime-worker + life-checkin-worker | `POST /heartbeat/apple-health-ingest` and `test/worker.test.ts`. Verify the first receipt after owner activation. The receipt stays out of status, job counts and alerts |
 
 ## Open questions
 
