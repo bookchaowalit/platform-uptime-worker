@@ -314,6 +314,7 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // node alerts 2-4 h after its last run.
   { job: 'host-beelink', maxAgeHours: 2, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-12-07T09:00:00Z' },
   { job: 'host-asus-pve', maxAgeHours: 2, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-12-07T09:00:00Z' },
+  { job: 'host-fedora', maxAgeHours: 2, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-12-07T13:00:00Z' },
   // Second copy of the database backups (3-2-1): beelink host `db-backups-mirror.timer` copies R2
   // `db-backups` (still age-encrypted; the host has no decryption key) with a read-only token,
   // daily 03:30 Asia/Bangkok, copy-only so a wiped bucket cannot empty the mirror. 26 h = one daily
