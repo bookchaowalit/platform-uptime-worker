@@ -184,6 +184,21 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // or check failed) alerts at once; 50 h = two missed nights. A Windows that is off alerts sooner
   // through workstation-cron.
   { job: 'wsl-backup', maxAgeHours: 50, since: '2026-12-07T15:00:00Z' },
+  // Jobs that report each systemd run through `job-heartbeat` (platform-infra-kit operations/platform/
+  // job-heartbeat/, ExecStopPost=): ok:false is a failed run (run:<result>-<status>) and alerts at once.
+  // beelink: host configuration backup (22:30 UTC) and the off-site backup freshness check (05:00 UTC; fails when
+  // the last good off-site copy is over 30 h old). 26 h = one daily run plus two hours.
+  { job: 'host-config-backup', maxAgeHours: 26, since: '2026-12-07T22:30:00Z' },
+  { job: 'offsite-backup', maxAgeHours: 26, since: '2026-12-08T05:00:00Z' },
+  // WSL user timers (Persistent): knowledge store snapshots + owner-cli token (hub bootstrap_machine.py, through
+  // a drop-in) and the production storage check. 50 h = two missed days, as wsl-backup.
+  { job: 'solo-empire-snapshot', maxAgeHours: 50, since: '2026-12-07T23:00:00Z' },
+  { job: 'prod-storage', maxAgeHours: 50, since: '2026-12-08T03:00:00Z' },
+  // Agency notifications (sales-crm services/crm-api agency_worker.py, Railway project agency-crm cron
+  // `agency-notify`, every 30 min): ok:false names the failed delivery (deliver:<code>) or setup error. Two failed
+  // runs in a row before the first alert; an ok run refreshes every 2 h (KV budget), so a stopped cron alerts
+  // 2-4 h after its last run.
+  { job: 'agency-notify', maxAgeHours: 2, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-12-08T00:00:00Z' },
   // Job discovery capture + R2 ingest (career-job-scraper scheduled-capture workflow, every 6 h).
   // 13 h = one missed or delayed GitHub schedule run plus an hour before the alert.
   { job: 'job-capture', maxAgeHours: 13 },
@@ -364,6 +379,13 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // runners). 26 h = one daily run plus two hours; ok:false (NSO answered badly and the Bronze copy was used,
   // or no copy at all) alerts at once. First timed run 2026-12-01 05:10 Asia/Bangkok; since gives it a full window.
   { job: 'nso-lfs', maxAgeHours: 26, since: '2026-11-30T22:10:00Z' },
+  // Official property datasets → Bronze → Gold marts (data-lake-pipelines `deploy/homelab/gov-procurement`,
+  // `property-gov.timer` daily 05:40 Asia/Bangkok). ok:false names the step (property-gov:degraded,
+  // property-marts, ...); the government hosts often refuse a run, so two failed runs in a row before the alert.
+  { job: 'property-gov', maxAgeHours: 26, failuresBeforeAlert: 2, since: '2026-12-07T22:40:00Z' },
+  // Property appraisal site build and deploy (data-lake-pipelines property-bi.yml, GitHub schedule 01:00 UTC; the
+  // last job `heartbeat` reports the site job's result). 26 h = one daily run plus two hours.
+  { job: 'property-bi', maxAgeHours: 26, since: '2026-12-08T01:00:00Z' },
   // Weekly Thai remote-jobs report on Telegram (data-lake-pipelines `deploy/homelab/jobs-weekly-report`, same
   // homelab, Mondays 08:45 Asia/Bangkok). 8 days = one weekly run plus a day; ok:false (Gold read, lake write
   // or Telegram send failed) alerts at once.
