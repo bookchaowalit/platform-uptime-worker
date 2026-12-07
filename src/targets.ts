@@ -175,6 +175,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Monday 09:00 Asia/Bangkok): domains, TLS certificates, Tailscale keys and listed tokens.
   // ok:false (something expires soon or a lookup failed) alerts at once; 8 days allows one late run.
   { job: 'expiry-check', maxAgeHours: 8 * 24 },
+  // Daily cloud cost check on WSL (platform-cloud-api adapters/cloud_cost_check.py, 08:30
+  // Asia/Bangkok, Persistent): Railway projection vs budget, Cloudflare/Vercel/Neon still free.
+  // ok:false alerts at once; 3 days covers a weekend with Windows asleep.
+  { job: 'cloud-costs', maxAgeHours: 3 * 24 },
   // Job discovery capture + R2 ingest (career-job-scraper scheduled-capture workflow, every 6 h).
   // 13 h = one missed or delayed GitHub schedule run plus an hour before the alert.
   { job: 'job-capture', maxAgeHours: 13 },
