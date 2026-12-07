@@ -179,6 +179,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Asia/Bangkok, Persistent): Railway projection vs budget, Cloudflare/Vercel/Neon still free.
   // ok:false alerts at once; 3 days covers a weekend with Windows asleep.
   { job: 'cloud-costs', maxAgeHours: 3 * 24 },
+  // Nightly restic backup of the WSL home to beelink (platform-infra-kit operations/platform/wsl-backup/,
+  // 02:30 local, Persistent): the only backup of the repository clones. ok:false (backup, forget, prune
+  // or check failed) alerts at once; 50 h = two missed nights. A Windows that is off alerts sooner
+  // through workstation-cron.
+  { job: 'wsl-backup', maxAgeHours: 50, since: '2026-12-07T15:00:00Z' },
   // Job discovery capture + R2 ingest (career-job-scraper scheduled-capture workflow, every 6 h).
   // 13 h = one missed or delayed GitHub schedule run plus an hour before the alert.
   { job: 'job-capture', maxAgeHours: 13 },
