@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { boundBytes, ntfyEndpoint, sendBackup, type DedupStore } from '../src/backup';
+import { boundBytes, ntfyEndpoint, ntfyHeaders, sendBackup, type DedupStore } from '../src/backup';
 
 const TOPIC = 'test-topic-0123456789abcdef';
 
@@ -34,6 +34,23 @@ describe('ntfyEndpoint', () => {
     expect(ntfyEndpoint({ NTFY_TOPIC: TOPIC })).toBe(`https://ntfy.sh/${TOPIC}`);
     expect(ntfyEndpoint({ NTFY_TOPIC: TOPIC, NTFY_URL: 'https://push.example/' })).toBe(`https://push.example/${TOPIC}`);
     expect(ntfyEndpoint({ NTFY_TOPIC: TOPIC, NTFY_URL: 'http://push.example' })).toBeNull();
+  });
+});
+
+describe('ntfyHeaders', () => {
+  it('adds the bearer token only when one is set and well formed', () => {
+    expect(ntfyHeaders({}, 'T').Authorization).toBeUndefined();
+    expect(ntfyHeaders({ NTFY_TOKEN: 'tk_abcdefghijklmnopqrstuvwxyz012' }, 'T').Authorization).toBe(
+      'Bearer tk_abcdefghijklmnopqrstuvwxyz012',
+    );
+    expect(ntfyHeaders({ NTFY_TOKEN: 'bad token\nX-Inject: 1' }, 'T').Authorization).toBeUndefined();
+    expect(ntfyHeaders({ NTFY_TOKEN: '  ' }, 'T').Authorization).toBeUndefined();
+  });
+
+  it('sends the token with the push', async () => {
+    const { fn, calls } = fakeFetch();
+    await sendBackup({ NTFY_TOPIC: TOPIC, NTFY_TOKEN: 'tk_abcdefghijklmnopqrstuvwxyz012' }, ['🔴 a'], { fetch: fn });
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer tk_abcdefghijklmnopqrstuvwxyz012');
   });
 });
 

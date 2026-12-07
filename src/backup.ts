@@ -7,6 +7,14 @@ export interface BackupEnv {
   NTFY_TOPIC?: string;
   /** ntfy server; default https://ntfy.sh. */
   NTFY_URL?: string;
+  /**
+   * ntfy access token (tk_...) of the owner's ntfy.sh account. Optional, but without it ntfy.sh counts
+   * requests per IP, and Cloudflare Workers share their egress IPs: a second push seconds after the
+   * first was refused with 429 in the 2026-12-07 drill. The account's own limits apply only on a paid
+   * ntfy tier: a free account is still limited per IP (checked 2026-12-07, /v1/account basis "ip"), so
+   * on the free plan a refused push waits for the 5-minute parked-alert retry.
+   */
+  NTFY_TOKEN?: string;
 }
 
 /** The part of KVNamespace the dedup needs: each line is pushed once per day, not on every retry. */
@@ -27,6 +35,15 @@ const DEDUP_TTL_SECONDS = 86_400;
 // ntfy turns a body over 4 096 bytes into an attachment; Thai text is 3 bytes per character.
 const MAX_BODY_BYTES = 4_000;
 const TOPIC = /^[A-Za-z0-9_-]{16,64}$/;
+const TOKEN = /^[A-Za-z0-9_-]{8,128}$/;
+
+/** Request headers; the token is added only when it looks like one (a malformed value is ignored). */
+export function ntfyHeaders(env: BackupEnv, title: string): Record<string, string> {
+  const headers: Record<string, string> = { Title: title, Priority: 'high', Tags: 'warning' };
+  const token = env.NTFY_TOKEN?.trim();
+  if (token && TOKEN.test(token)) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
 
 export function ntfyEndpoint(env: BackupEnv): string | null {
   const topic = env.NTFY_TOPIC?.trim();
@@ -88,7 +105,7 @@ export async function sendBackup(env: BackupEnv, lines: string[], options: Backu
   try {
     const response = await fetchFn(url, {
       method: 'POST',
-      headers: { Title: options.title ?? BACKUP_TITLE, Priority: 'high', Tags: 'warning' },
+      headers: ntfyHeaders(env, options.title ?? BACKUP_TITLE),
       body: boundBytes(todo.map((t) => t.line).join('\n')),
       signal: AbortSignal.timeout(10_000),
     });

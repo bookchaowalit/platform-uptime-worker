@@ -71,6 +71,7 @@ Worker secrets (`wrangler secret put <NAME>`, value on stdin):
 | `MONITOR_TOKEN`, `HEARTBEAT_TOKEN` | `/monitoring` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | `/telegram` (`TELEGRAM_NOTI_BOT_TOKEN`, `TELEGRAM_NOTI_CHAT_ID`: the `book_noti_bot` that notifications-dispatcher also uses) |
 | `NTFY_TOPIC` (optional) | `/monitoring`. Backup push channel (ntfy.sh): an alert Telegram does not accept (down, revoked token) is pushed to this topic once per line per day (KV keys `ntfy:<hash>`, 24 h TTL) and stays queued for Telegram. The topic name is the secret: anyone who knows it can read it; never log it. Unset = no backup. `NTFY_URL` overrides the server (https only). |
+| `NTFY_TOKEN` (optional) | `/monitoring`. Access token (`tk_...`) of the owner's ntfy.sh account, sent as `Authorization: Bearer`. Without it ntfy.sh limits requests per IP, and Workers share egress IPs: in the 2026-12-07 drill (Telegram chat id broken on purpose) the first alert reached the phone and the recovery 3 s later got 429 (it was retried by the 5-minute parked-alert cron). Only a paid ntfy tier counts the account instead of the IP; the owner's free account (2026-12-07) is still per IP, so the token is kept in Infisical but not set on the Worker: the owner accepted the retry delay. Also a GitHub secret for the watchdog when set. |
 | `SENTRY_DSN` (optional) | Sentry project in org `personal-yu0`. Unset = Sentry off, the Worker runs exactly as without it. |
 
 `/status` is public but limited to own services. `/check` and the full `/status` need
