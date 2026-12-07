@@ -171,6 +171,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // First Wednesdays can be 35 days apart, so 36 days; ok:false (a guest failed) alerts at once.
   { job: 'restore-drill-beelink', maxAgeHours: 36 * 24 },
   { job: 'restore-drill-asus-pve', maxAgeHours: 36 * 24 },
+  // Weekly expiry check on beelink (platform-infra-kit operations/platform/expiry-check/,
+  // Monday 09:00 Asia/Bangkok): domains, TLS certificates, Tailscale keys and listed tokens.
+  // ok:false (something expires soon or a lookup failed) alerts at once; 8 days allows one late run.
+  { job: 'expiry-check', maxAgeHours: 8 * 24 },
   // Job discovery capture + R2 ingest (career-job-scraper scheduled-capture workflow, every 6 h).
   // 13 h = one missed or delayed GitHub schedule run plus an hour before the alert.
   { job: 'job-capture', maxAgeHours: 13 },
