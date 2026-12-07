@@ -166,6 +166,11 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // Monthly restore drill (platform-db-backup scripts/restore-drill.sh). The alert after 35 days
   // doubles as the reminder that the next drill is due.
   { job: 'restore-drill', maxAgeHours: 35 * 24 },
+  // Monthly restore drill of the Proxmox guest backups (platform-infra-kit
+  // operations/platform/guest-restore-drill/, first Wednesday 10:00 Asia/Bangkok, one per node).
+  // First Wednesdays can be 35 days apart, so 36 days; ok:false (a guest failed) alerts at once.
+  { job: 'restore-drill-beelink', maxAgeHours: 36 * 24 },
+  { job: 'restore-drill-asus-pve', maxAgeHours: 36 * 24 },
   // Job discovery capture + R2 ingest (career-job-scraper scheduled-capture workflow, every 6 h).
   // 13 h = one missed or delayed GitHub schedule run plus an hour before the alert.
   { job: 'job-capture', maxAgeHours: 13 },
