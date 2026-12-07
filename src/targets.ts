@@ -194,6 +194,9 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // a drop-in) and the production storage check. 50 h = two missed days, as wsl-backup.
   { job: 'solo-empire-snapshot', maxAgeHours: 50, since: '2026-12-07T23:00:00Z' },
   { job: 'prod-storage', maxAgeHours: 50, since: '2026-12-08T03:00:00Z' },
+  // beelink: daily copy of the Minecraft world backups out of VM 130 (platform-infra-kit
+  // operations/platform/mc-backup-pull, 22:00 UTC); fails when the VM's newest backup is 12 h old or more.
+  { job: 'mc-world-backup', maxAgeHours: 26, since: '2026-12-08T22:00:00Z' },
   // Agency notifications (sales-crm services/crm-api agency_worker.py, Railway project agency-crm cron
   // `agency-notify`, every 30 min): ok:false names the failed delivery (deliver:<code>) or setup error. Two failed
   // runs in a row before the first alert; an ok run refreshes every 2 h (KV budget), so a stopped cron alerts
