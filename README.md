@@ -41,7 +41,8 @@ Cloudflare Worker that monitors your services 24/7 on the **free tier**.
   unreachable or no target has been probed for 30 minutes. A failed run is the fallback channel (GitHub
   emails the owner). A healthy run posts heartbeat `monitor-watchdog`, which this Worker watches (6 h),
   so each side reports when the other one stops. Secrets: `HEARTBEAT_TOKEN`, `TELEGRAM_BOT_TOKEN`,
-  `TELEGRAM_CHAT_ID` (Infisical `/monitoring` and `/telegram` NOTI). It sends one message every hour while
+  `TELEGRAM_CHAT_ID` (Infisical `/monitoring` and `/telegram` NOTI), `NTFY_TOPIC` (the monitor-down alert also
+  goes to the ntfy backup channel, whether or not Telegram took it). It sends one message every hour while
   the problem lasts, with no recovery message. Run it by hand: `gh workflow run watchdog.yml`.
 - KV writes are the tightest free-plan limit (1,000 a day for the whole account; measured 1,150 on
   2026-11-11 before this change). A shard state is written when anything alerting depends on changed
@@ -69,6 +70,7 @@ Worker secrets (`wrangler secret put <NAME>`, value on stdin):
 |---|---|
 | `MONITOR_TOKEN`, `HEARTBEAT_TOKEN` | `/monitoring` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | `/telegram` (`TELEGRAM_NOTI_BOT_TOKEN`, `TELEGRAM_NOTI_CHAT_ID`: the `book_noti_bot` that notifications-dispatcher also uses) |
+| `NTFY_TOPIC` (optional) | `/monitoring`. Backup push channel (ntfy.sh): an alert Telegram does not accept (down, revoked token) is pushed to this topic once per line per day (KV keys `ntfy:<hash>`, 24 h TTL) and stays queued for Telegram. The topic name is the secret: anyone who knows it can read it; never log it. Unset = no backup. `NTFY_URL` overrides the server (https only). |
 | `SENTRY_DSN` (optional) | Sentry project in org `personal-yu0`. Unset = Sentry off, the Worker runs exactly as without it. |
 
 `/status` is public but limited to own services. `/check` and the full `/status` need

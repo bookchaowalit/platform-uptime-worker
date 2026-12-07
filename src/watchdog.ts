@@ -1,3 +1,6 @@
+// Node runs this file directly (type stripping), so imports name the .ts file.
+import { sendBackup, type BackupEnv } from './backup.ts';
+
 // External watchdog for the uptime monitor (specs/001-monitor-watchdog/spec.md).
 //
 // The Worker watches every service and job, but nothing on Cloudflare can report that the Worker
@@ -13,8 +16,9 @@ export const STALE_AFTER_MINUTES = 30;
 const STATUS_TIMEOUT_MS = 20_000;
 const POST_TIMEOUT_MS = 15_000;
 const DEFAULT_BASE = 'https://monitor.bookchaowalit.com';
+const WATCHDOG_TITLE = 'Solo Empire watchdog';
 
-export interface WatchdogEnv {
+export interface WatchdogEnv extends BackupEnv {
   STATUS_URL?: string;
   HEARTBEAT_URL?: string;
   HEARTBEAT_TOKEN?: string;
@@ -81,6 +85,9 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
     log(`problem: ${problems.join('; ')}`);
     const sent = await sendTelegram(env, text, fetch);
     log(sent ? 'telegram: alert sent' : 'telegram: alert NOT sent (failed or not configured); this failed run is the fallback');
+    // The monitor is down, so this is the one alert that must not depend on Telegram alone.
+    const pushed = await sendBackup(env, [text], { fetch, title: WATCHDOG_TITLE });
+    log(pushed ? 'ntfy: alert sent' : 'ntfy: alert NOT sent (failed or not configured)');
     return 1;
   }
 
@@ -109,8 +116,11 @@ export async function runWatchdog({ env, fetch, now, log }: WatchdogDeps): Promi
   // Only a fully green run sends the recovery, so a heartbeat that keeps failing (exit 1 each run)
   // cannot repeat it every hour.
   if ((await previousRunConclusion(env, fetch, log)) === 'failure') {
-    const sent = await sendTelegram(env, '🟢 uptime monitor: probing again (the previous watchdog run failed).', fetch);
+    const note = '🟢 uptime monitor: probing again (the previous watchdog run failed).';
+    const sent = await sendTelegram(env, note, fetch);
     log(sent ? 'telegram: recovery sent' : 'telegram: recovery NOT sent (failed or not configured)');
+    const pushed = await sendBackup(env, [note], { fetch, title: WATCHDOG_TITLE });
+    log(pushed ? 'ntfy: recovery sent' : 'ntfy: recovery NOT sent (failed or not configured)');
   }
   return 0;
 }

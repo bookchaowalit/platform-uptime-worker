@@ -31,8 +31,9 @@ import { HEARTBEATS, SHARDS, TARGETS, type Target } from './targets';
 import { withOptionalSentry, type WorkerHandler } from './sentry';
 import { STATUS_PAGE, STATUS_PAGE_HEADERS } from './status-page';
 import { maybeGatewayReport, REPORT_CRON } from './gateway-report';
+import { sendBackup, type BackupEnv } from './backup.ts';
 
-export interface Env {
+export interface Env extends BackupEnv {
   MONITOR_KV: KVNamespace;
   MONITOR_TOKEN?: string;
   HEARTBEAT_TOKEN?: string;
@@ -124,8 +125,12 @@ async function readShard(env: Env, shard: number): Promise<ShardState> {
 async function deliver(env: Env, lines: string[]): Promise<string[]> {
   const chunks = chunkAlerts(lines);
   for (let i = 0; i < chunks.length; i++) {
-    if (i >= MAX_MESSAGES_PER_RUN || !(await sendTelegram(env, chunks[i].join('\n')))) {
-      return chunks.slice(i).flat();
+    if (i >= MAX_MESSAGES_PER_RUN) return chunks.slice(i).flat();
+    if (!(await sendTelegram(env, chunks[i].join('\n')))) {
+      const rest = chunks.slice(i).flat();
+      // Telegram refused: the same lines go to the backup channel once (they stay queued for Telegram).
+      await backup(env, rest);
+      return rest;
     }
   }
   return [];
@@ -272,6 +277,7 @@ async function handleHeartbeat(request: Request, env: Env, url: URL): Promise<Re
     // parks straight away.
     const sent = !backlog && (await sendTelegram(env, text));
     const queued = !sent && (await putRetry(env, hbAlertKey(job, 'f'), text));
+    if (!sent) await backup(env, [text]);
     parked = parked || queued;
     alerted = sent || queued;
   }
@@ -306,7 +312,10 @@ async function handleHeartbeat(request: Request, env: Env, url: URL): Promise<Re
 async function noteRecovery(env: Env, job: string, behindParked: boolean): Promise<void> {
   const note = bounded(`🟢 ${job} กลับมาปกติ`);
   // Behind a parked alert it parks too; a refused send parks rather than vanishing.
-  if (behindParked || !(await sendTelegram(env, note))) await putRetry(env, hbAlertKey(job, 'r'), note);
+  if (behindParked || !(await sendTelegram(env, note))) {
+    await putRetry(env, hbAlertKey(job, 'r'), note);
+    await backup(env, [note]);
+  }
 }
 
 /** Whether any alert of this job is parked (a failed listing counts as yes: parking keeps the order). */
@@ -478,7 +487,10 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
           if (text === null) { gone.add(name); continue; }
           budget--;
           tried.add(name);
-          if (!(await sendTelegram(env, bounded(text)))) continue; // stays parked for the next run
+          if (!(await sendTelegram(env, bounded(text)))) {
+            await backup(env, [bounded(text)]); // once per day per line (dedup), then stays parked
+            continue;
+          }
           await env.MONITOR_KV.delete(name);
           gone.add(name);
           progress = true;
@@ -512,6 +524,11 @@ async function checkTarget(target: Target): Promise<CheckResult> {
       error: error instanceof Error ? error.name === 'TimeoutError' ? 'timeout after 10s' : error.message : 'unknown error',
     };
   }
+}
+
+/** Backup push (ntfy) for lines Telegram did not accept; each line once per day. */
+async function backup(env: Env, lines: string[]): Promise<void> {
+  await sendBackup(env, lines, { store: env.MONITOR_KV });
 }
 
 /** Returns true only when Telegram accepted the message. */

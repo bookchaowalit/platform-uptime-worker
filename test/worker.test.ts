@@ -59,6 +59,8 @@ let kv: MemoryKV;
 let cache: MemoryCache;
 let telegram: string[];
 let telegramUp: boolean;
+let ntfy: string[];
+const NTFY = { NTFY_TOPIC: 'test-topic-0123456789abcdef', NTFY_URL: 'https://ntfy.test' };
 let probed: string[];
 let failing: Set<string>;
 
@@ -92,6 +94,7 @@ beforeEach(() => {
   cache = new MemoryCache();
   telegram = [];
   telegramUp = true;
+  ntfy = [];
   probed = [];
   failing = new Set();
   vi.stubGlobal('caches', { default: cache });
@@ -105,6 +108,10 @@ beforeEach(() => {
         if (text.length > 4096 || text.includes('REFUSE')) return new Response('bad request', { status: 400 });
         telegram.push(text);
         return Response.json({ ok: true });
+      }
+      if (url.startsWith('https://ntfy.test/')) {
+        ntfy.push(String(init?.body));
+        return Response.json({});
       }
       probed.push(url);
       return failing.has(url) ? new Response('err', { status: 503 }) : new Response('ok');
@@ -290,6 +297,21 @@ describe('/heartbeat/<job>', () => {
       '[monitor] 🔴 db-backup รันไม่ผ่าน: convert, drain',
       '[monitor] 🟢 db-backup กลับมาปกติ',
     ]);
+  });
+
+  it('pushes a failed run to ntfy when Telegram refuses it, once', async () => {
+    telegramUp = false;
+    const env = makeEnv(NTFY);
+    await call(beat('db-backup', { ok: false, failed: ['finance'] }), env);
+    await call(beat('db-backup', { ok: true }), env);
+    expect(ntfy).toEqual(['🔴 db-backup รันไม่ผ่าน: finance', '🟢 db-backup กลับมาปกติ']);
+    expect(telegram).toEqual([]);
+  });
+
+  it('sends nothing to ntfy while Telegram works', async () => {
+    await call(beat('db-backup', { ok: false, failed: ['finance'] }), makeEnv(NTFY));
+    expect(telegram).toEqual(['[monitor] 🔴 db-backup รันไม่ผ่าน: finance']);
+    expect(ntfy).toEqual([]);
   });
 
   it('a job with failuresBeforeAlert 2 stays quiet for one failed run and its recovery', async () => {
@@ -522,6 +544,18 @@ describe('scheduled', () => {
     await runCron('2-59/5 * * * *');
     expect(telegram).toEqual([`[monitor] 🔴 ${target.name} ล่ม (HTTP 503)`]);
     expect(JSON.parse(kv.store.get('state:1')!).pendingAlerts).toEqual([]);
+  });
+
+  it('pushes an alert Telegram refuses to ntfy once, and keeps it queued for Telegram', async () => {
+    const target = targetsForShard(TARGETS, 1, SHARDS).find((t) => !t.sleeps)!;
+    failing = new Set([target.url]);
+    telegramUp = false;
+    for (const minute of ['07', '12', '17', '22']) {
+      vi.setSystemTime(new Date(`2026-10-23T10:${minute}:00Z`));
+      await runCron('2-59/5 * * * *', makeEnv(NTFY));
+    }
+    expect(ntfy).toEqual([`🔴 ${target.name} ล่ม (HTTP 503)`]);
+    expect(JSON.parse(kv.store.get('state:1')!).pendingAlerts).toEqual([`🔴 ${target.name} ล่ม (HTTP 503)`]);
   });
 
   it('a parked alert Telegram refuses does not block the next one', async () => {

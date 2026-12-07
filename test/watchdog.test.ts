@@ -24,6 +24,7 @@ function fakeFetch(opts: {
   status?: () => Response | Promise<Response>;
   heartbeat?: () => Response | Promise<Response>;
   telegram?: () => Response | Promise<Response>;
+  ntfy?: () => Response | Promise<Response>;
   runs?: () => Response | Promise<Response>;
 }) {
   const calls: Call[] = [];
@@ -32,6 +33,7 @@ function fakeFetch(opts: {
     calls.push({ url, init });
     if (url.startsWith('https://api.github.com/')) return (opts.runs ?? (() => new Response('no', { status: 500 })))();
     if (url.startsWith('https://api.telegram.org/')) return (opts.telegram ?? (() => new Response('{}')))();
+    if (url.startsWith('https://ntfy.test/')) return (opts.ntfy ?? (() => new Response('{}')))();
     if (url === ENV.HEARTBEAT_URL) return (opts.heartbeat ?? (() => Response.json({ recorded: true })))();
     if (url === ENV.STATUS_URL) return (opts.status ?? (() => new Response('nope', { status: 500 })))();
     throw new Error(`unexpected url ${url}`);
@@ -236,5 +238,32 @@ describe('runWatchdog', () => {
       expect(f.calls.some((c) => c.url.startsWith('https://api.github.com/'))).toBe(false);
       expect(f.calls.filter((c) => c.url.includes('telegram'))).toHaveLength(1);
     });
+  });
+});
+
+describe('ntfy backup (second channel)', () => {
+  const NTFY_ENV: WatchdogEnv = { ...ENV, NTFY_TOPIC: 'test-topic-0123456789abcdef', NTFY_URL: 'https://ntfy.test' };
+
+  it('pushes the monitor-down alert to ntfy as well as Telegram', async () => {
+    const f = fakeFetch({ status: () => new Response('down', { status: 502 }) });
+    const l = logs();
+    expect(await runWatchdog({ env: NTFY_ENV, fetch: f.fn, now: NOW, log: l.log })).toBe(1);
+    const push = f.calls.filter((c) => c.url.startsWith('https://ntfy.test/'));
+    expect(push).toHaveLength(1);
+    expect(String(push[0].init?.body)).toMatch(/uptime monitor: status unreachable: HTTP 502/);
+    expect(l.lines).toContain('ntfy: alert sent');
+  });
+
+  it('still pushes to ntfy when Telegram refuses', async () => {
+    const f = fakeFetch({ status: () => new Response('down', { status: 502 }), telegram: () => new Response('no', { status: 401 }) });
+    const l = logs();
+    await runWatchdog({ env: NTFY_ENV, fetch: f.fn, now: NOW, log: l.log });
+    expect(l.lines).toContain('ntfy: alert sent');
+  });
+
+  it('a healthy run pushes nothing', async () => {
+    const f = fakeFetch({ status: () => statusBody(minutesAgo(2)) });
+    expect(await runWatchdog({ env: NTFY_ENV, fetch: f.fn, now: NOW, log: () => {} })).toBe(0);
+    expect(f.calls.some((c) => c.url.startsWith('https://ntfy.test/'))).toBe(false);
   });
 });
