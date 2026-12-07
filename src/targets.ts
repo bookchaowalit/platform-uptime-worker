@@ -307,6 +307,13 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // healthy record can be ~3 h old; it goes late at maxAge + refresh = 4 h, i.e. 2–4 h after the last run.
   // Added in the 2026-11-29 audit.
   { job: 'workstation-cron', maxAgeHours: 2, refreshHours: 2, since: '2026-11-29T14:00:00Z' },
+  // Proxmox nodes are alive (platform-infra-kit `operations/platform/host-heartbeat`, systemd timer every
+  // 30 min on beelink and asus-pve). The daily backup heartbeats above notice a dead beelink only after
+  // 26-30 h, and asus-pve had no heartbeat at all. ok:false (failed systemd units, or the root or backup
+  // disk over 90 %) alerts after two runs in a row. Same refresh rule as workstation-cron: a stopped
+  // node alerts 2-4 h after its last run.
+  { job: 'host-beelink', maxAgeHours: 2, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-12-07T09:00:00Z' },
+  { job: 'host-asus-pve', maxAgeHours: 2, refreshHours: 2, failuresBeforeAlert: 2, since: '2026-12-07T09:00:00Z' },
   // Second copy of the database backups (3-2-1): beelink host `db-backups-mirror.timer` copies R2
   // `db-backups` (still age-encrypted; the host has no decryption key) with a read-only token,
   // daily 03:30 Asia/Bangkok, copy-only so a wiped bucket cannot empty the mirror. 26 h = one daily
