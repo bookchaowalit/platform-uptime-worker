@@ -45,8 +45,11 @@ describe('shard assignment (TD-004)', () => {
   });
 
   it('keeps the probes, messages and parked sends of every shard under 50 subrequests', () => {
-    // probes + 5 queued messages + 3 parked heartbeat alerts
-    for (let s = 0; s < SHARDS; s++) expect(targetsForShard(TARGETS, s, SHARDS).length + 5 + 3).toBeLessThan(50);
+    // probes (a JSON retry is one more fetch) + 5 queued messages + 3 parked heartbeat alerts
+    for (let s = 0; s < SHARDS; s++) {
+      const fetches = targetsForShard(TARGETS, s, SHARDS).reduce((n, t) => n + (t.json?.retry?.length ? 2 : 1), 0);
+      expect(fetches + 5 + 3).toBeLessThan(50);
+    }
   });
 });
 

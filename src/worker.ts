@@ -26,6 +26,7 @@ import {
   jobsSummary,
   publicJobs,
   type JobsSummary,
+  probeTarget,
 } from './monitor';
 import { HEARTBEATS, SHARDS, TARGETS, type Target } from './targets';
 import { withOptionalSentry, type WorkerHandler } from './sentry';
@@ -501,30 +502,7 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
   return { shard, checked: results.length, transitions, pendingAlerts: pendingAlerts.length, timestamp: now.toISOString() };
 }
 
-async function checkTarget(target: Target): Promise<CheckResult> {
-  const start = Date.now();
-  try {
-    const response = await fetch(target.url, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(10_000),
-      headers: { 'User-Agent': 'SoloEmpireMonitor/2.0' },
-    });
-    // Drain the body so the connection is released.
-    await response.arrayBuffer();
-    const latency = Date.now() - start;
-    return response.ok
-      ? { name: target.name, ok: true, latency }
-      : { name: target.name, ok: false, latency, error: `HTTP ${response.status}` };
-  } catch (error) {
-    return {
-      name: target.name,
-      ok: false,
-      latency: Date.now() - start,
-      error: error instanceof Error ? error.name === 'TimeoutError' ? 'timeout after 10s' : error.message : 'unknown error',
-    };
-  }
-}
+const checkTarget = (target: Target): Promise<CheckResult> => probeTarget(target, fetch);
 
 /** Backup push (ntfy) for lines Telegram did not accept; each line once per day. */
 async function backup(env: Env, lines: string[]): Promise<void> {
