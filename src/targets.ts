@@ -9,6 +9,22 @@ export interface Target {
   group: 'own' | 'client';
   /** Railway "sleep when idle" service: probed hourly so the monitor does not keep it awake. */
   sleeps?: boolean;
+  /** Read a field of the JSON body too: an HTTP 200 alone does not prove a dependency works. */
+  json?: JsonCheck;
+}
+
+/**
+ * The target is down while the body's `field` holds a value in `down`, even on HTTP 200. A value in
+ * `retry` (a probe the service has only just started) is read once more after `retryAfterMs`; if it
+ * is still there the check counts as up, so a cold start alone never alerts. A body without the
+ * field, or one that is not JSON, is down: the endpoint changed and the check would no longer mean
+ * anything. Each retry is one more subrequest in the target's shard.
+ */
+export interface JsonCheck {
+  field: string;
+  down: string[];
+  retry?: string[];
+  retryAfterMs?: number;
 }
 
 export interface HeartbeatSpec {
@@ -66,7 +82,16 @@ const ALL_TARGETS: Target[] = [
   { name: 'notifications-api', url: railway('notifications-api-production-c9d8'), group: 'own' },
   { name: 'integrations-api', url: railway('solo-integrations-production'), group: 'own' },
   { name: 'saas-catalog-api', url: railway('solo-saas-catalog-production'), group: 'own' },
-  { name: 'knowledge-api', url: railway('solo-knowledge-api-production'), group: 'own' },
+  // /ready, not /health: /health answers 200 without the database. From 2026-12-09 the Neon free-plan
+  // transfer quota of platform-knowledge was used up and every read failed with 500 for a day while
+  // /health stayed green. /ready reports `store` (available | unavailable | checking) from a
+  // background ping; it is still 200 when the store is down, so the field decides.
+  {
+    name: 'knowledge-api',
+    url: railway('solo-knowledge-api-production', '/ready'),
+    group: 'own',
+    json: { field: 'store', down: ['unavailable', 'disabled'], retry: ['checking'], retryAfterMs: 8_000 },
+  },
   // empire-mcp is left out until it is deployed: the Railway service exists but has never
   // run (platform-empire docs/runbooks/remote-mcp.md), so its domain answers "Application not found".
   { name: 'ai-usage-display', url: railway('ai-usage-display-production'), group: 'own' },

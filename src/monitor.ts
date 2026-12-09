@@ -1,6 +1,6 @@
 // Pure monitoring logic, kept free of Workers APIs so it can be unit tested.
 
-import type { HeartbeatSpec, Target } from './targets';
+import type { HeartbeatSpec, JsonCheck, Target } from './targets';
 
 export type CheckStatus = 'up' | 'down';
 
@@ -390,4 +390,70 @@ function durationText(fromIso: string | undefined, now: Date): string {
   const hours = Math.floor(minutes / 60);
   if (hours >= 48) return `${Math.floor(hours / 24)} วัน${hours % 24 ? ` ${hours % 24} ชม.` : ''}`;
   return `${hours} ชม.${minutes % 60 ? ` ${minutes % 60} นาที` : ''}`;
+}
+
+export const PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_RETRY_AFTER_MS = 8_000;
+
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
+/**
+ * Probe one target: HTTP 2xx is up, anything else down; with `json`, the named body field decides
+ * too (see JsonCheck). `fetchFn` and `sleep` are passed in so the logic is testable without network.
+ */
+export async function probeTarget(
+  target: Target,
+  fetchFn: Fetch,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<CheckResult> {
+  const start = Date.now();
+  const get = () =>
+    fetchFn(target.url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      headers: { 'User-Agent': 'SoloEmpireMonitor/2.0' },
+    });
+  const down = (error: string): CheckResult => ({ name: target.name, ok: false, latency: Date.now() - start, error });
+  try {
+    let response = await get();
+    if (!response.ok || !target.json) {
+      // Drain the body so the connection is released.
+      await response.arrayBuffer();
+      return response.ok ? { name: target.name, ok: true, latency: Date.now() - start } : down(`HTTP ${response.status}`);
+    }
+    const spec = target.json;
+    let value = await jsonField(response, spec);
+    if (value !== undefined && spec.retry?.includes(value)) {
+      await sleep(spec.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS);
+      response = await get();
+      if (!response.ok) {
+        await response.arrayBuffer();
+        return down(`HTTP ${response.status}`);
+      }
+      value = await jsonField(response, spec);
+    }
+    if (value === undefined) return down(`no ${spec.field} in response`);
+    if (spec.down.includes(value)) return down(`${spec.field} ${value}`);
+    return { name: target.name, ok: true, latency: Date.now() - start };
+  } catch (error) {
+    return down(
+      error instanceof Error ? (error.name === 'TimeoutError' ? `timeout after ${PROBE_TIMEOUT_MS / 1000}s` : error.message) : 'unknown error',
+    );
+  }
+}
+
+/** The string value of `spec.field` in a JSON object body; undefined when absent or not JSON. */
+async function jsonField(response: Response, spec: JsonCheck): Promise<string | undefined> {
+  const text = await response.text();
+  try {
+    const body: unknown = JSON.parse(text);
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const value = (body as Record<string, unknown>)[spec.field];
+      if (typeof value === 'string') return value;
+    }
+  } catch {
+    // not JSON: reported as a missing field
+  }
+  return undefined;
 }

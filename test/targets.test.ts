@@ -69,8 +69,9 @@ describe('TARGETS', () => {
 describe('shards', () => {
   it('keeps every shard under the free-plan subrequest budget', () => {
     for (let shard = 0; shard < SHARDS; shard++) {
-      // checks + up to five Telegram messages must stay below 50
-      expect(targetsForShard(TARGETS, shard, SHARDS).length + 5).toBeLessThan(50);
+      // checks (a JSON retry is one more fetch) + up to five Telegram messages must stay below 50
+      const fetches = targetsForShard(TARGETS, shard, SHARDS).reduce((n, t) => n + (t.json?.retry?.length ? 2 : 1), 0);
+      expect(fetches + 5).toBeLessThan(50);
     }
   });
 
@@ -258,5 +259,13 @@ describe('Book Platform services (deployed 2026-10-29, security 2026-11-02)', ()
 describe('monitor watchdog heartbeat (SPEC-001)', () => {
   it('AC-07 watches the external watchdog with a 6 h window', () => {
     expect(HEARTBEATS.find((h) => h.job === 'monitor-watchdog')).toEqual({ job: 'monitor-watchdog', maxAgeHours: 6 });
+  });
+});
+
+describe('knowledge-api', () => {
+  it('is probed on /ready and judged by the store field, not by HTTP 200 alone', () => {
+    const target = TARGETS.find((t) => t.name === 'knowledge-api');
+    expect(target?.url).toMatch(/\/ready$/);
+    expect(target?.json).toMatchObject({ field: 'store', down: expect.arrayContaining(['unavailable']), retry: ['checking'] });
   });
 });

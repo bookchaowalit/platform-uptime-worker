@@ -24,7 +24,9 @@ flowchart LR
     J["Heartbeat callers (18 jobs)"] -- "POST /heartbeat/job" --> W
 ```
 
-Sources: `src/worker.ts` (`fetch`, `checkTarget`, `sendTelegram`), `src/targets.ts` (`railway()` helper, `ALL_TARGETS`, `HEARTBEATS`), `src/sentry.ts`, `README.md` Usage
+A target with `json` (`src/targets.ts` `JsonCheck`) is also judged by one field of its JSON body: `knowledge-api` is probed on `/ready` and is down when `store` is `unavailable` or `disabled`, even on HTTP 200; `checking` is read once more after 8 s (one extra subrequest).
+
+Sources: `src/worker.ts` (`fetch`, `checkTarget`, `sendTelegram`), `src/monitor.ts` (`probeTarget`), `src/targets.ts` (`railway()` helper, `ALL_TARGETS`, `HEARTBEATS`), `src/sentry.ts`, `README.md` Usage
 
 ## Heartbeat contract (jobs ที่ต้องรายงาน)
 
