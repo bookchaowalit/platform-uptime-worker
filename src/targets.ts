@@ -222,6 +222,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // beelink: daily copy of the Minecraft world backups out of VM 130 (platform-infra-kit
   // operations/platform/mc-backup-pull, 22:00 UTC); fails when the VM's newest backup is 12 h old or more.
   { job: 'mc-world-backup', maxAgeHours: 26, since: '2026-12-08T22:00:00Z' },
+  // beelink: warm standby PostgreSQL for the Neon databases (CT 150, platform-infra-kit operations/platform/
+  // neon-standby, 21:00 UTC): restores each new dump from db-backups-mirror and checks its row counts. Fails when a
+  // target does not restore or match, or when the standby is promoted (apps use it) and so is not refreshed.
+  { job: 'neon-standby', maxAgeHours: 26, since: '2026-12-11T21:30:00Z' },
   // Agency notifications (sales-crm services/crm-api agency_worker.py, Railway project agency-crm cron
   // `agency-notify`, every 30 min): ok:false names the failed delivery (deliver:<code>) or setup error. Two failed
   // runs in a row before the first alert; an ok run refreshes every 2 h (KV budget), so a stopped cron alerts
