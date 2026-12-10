@@ -226,6 +226,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // neon-standby, 21:00 UTC): restores each new dump from db-backups-mirror and checks its row counts. Fails when a
   // target does not restore or match, or when the standby is promoted (apps use it) and so is not refreshed.
   { job: 'neon-standby', maxAgeHours: 26, since: '2026-12-11T21:30:00Z' },
+  // WSL: nightly encrypted export of Infisical secrets, Railway and Cloudflare settings (platform-infra-kit
+  // operations/platform/platform-config-backup/, user timer 02:10 local). Fails on a failed part or a count that
+  // drops below 80 % of the night before. 50 h = two missed nights, as wsl-backup.
+  { job: 'platform-config-backup', maxAgeHours: 50, since: '2026-12-10T20:00:00Z' },
   // Agency notifications (sales-crm services/crm-api agency_worker.py, Railway project agency-crm cron
   // `agency-notify`, every 30 min): ok:false names the failed delivery (deliver:<code>) or setup error. Two failed
   // runs in a row before the first alert; an ok run refreshes every 2 h (KV budget), so a stopped cron alerts
