@@ -25,6 +25,9 @@ import {
   type ShardState,
   jobsSummary,
   publicJobs,
+  bangkokDay,
+  failedReminder,
+  FAILED_REMINDER_HOUR,
   type JobsSummary,
   probeTarget,
 } from './monitor';
@@ -60,6 +63,8 @@ const heartbeatKey = (job: string) => `hb:${job}`;
 const staleKey = (job: string) => `hbstale:${job}`;
 // Names of late or failed jobs for the public status, rewritten by shard 0 only when it changes.
 const JOBS_SUMMARY_KEY = 'hb-summary';
+// Bangkok date of the last daily 'still failing' reminder (one write a day at most).
+const FAILED_REMINDER_KEY = 'hb-failed-reminder';
 // A failed-run alert the heartbeat handler could not deliver: one immutable key per event. The
 // handler only creates keys, the shard 0 cron only deletes keys it has already copied into its
 // durable queue, so no event is ever overwritten or lost.
@@ -384,6 +389,7 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
 
   // Shard 0 also watches the scheduled jobs.
   const staleMarks: string[] = [];
+  let reminderSent: string | null = null;
   if (shard === 0) {
     const records: Record<string, HeartbeatRecord | null> = {};
     const alerted: Record<string, string | null> = {};
@@ -402,6 +408,19 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
       if ((await env.MONITOR_KV.get(JOBS_SUMMARY_KEY)) !== summary) await env.MONITOR_KV.put(JOBS_SUMMARY_KEY, summary);
     } catch {
       /* next run retries */
+    }
+    // A failed run alerts once per streak; once a day the jobs still failing are listed again. The KV read
+    // happens only in the reminder hour, and the sent-date is written after the alert queue is durable.
+    if (bangkokDay(now).hour === FAILED_REMINDER_HOUR) {
+      try {
+        const reminder = failedReminder(HEARTBEATS, records, now, await env.MONITOR_KV.get(FAILED_REMINDER_KEY));
+        if (reminder) {
+          fresh.push(reminder.line);
+          reminderSent = reminder.date;
+        }
+      } catch {
+        /* next run retries */
+      }
     }
   }
 
@@ -425,6 +444,7 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
   const sleeperProbed = targets.some((t) => t.sleeps);
   if (changed || due || sleeperProbed) await env.MONITOR_KV.put(stateKey(shard), JSON.stringify({ ...next, writtenAt: now.toISOString() }));
   await Promise.all(staleMarks.map((job) => env.MONITOR_KV.put(staleKey(job), now.toISOString())));
+  if (reminderSent) await env.MONITOR_KV.put(FAILED_REMINDER_KEY, reminderSent);
 
   // Parked failed-run alerts: each key is deleted only after Telegram accepted that alert.
   if (shard === 0 && !pendingAlerts.length) {

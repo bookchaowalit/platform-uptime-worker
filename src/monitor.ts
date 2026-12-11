@@ -264,6 +264,37 @@ export function jobsSummary(
   return { total: specs.length, late, failed };
 }
 
+/** The daily 'still failing' reminder goes out in this Bangkok hour (with the morning report). */
+export const FAILED_REMINDER_HOUR = 8;
+
+/** Bangkok calendar date (YYYY-MM-DD) and hour of a moment; Bangkok has no daylight saving. */
+export function bangkokDay(now: Date): { date: string; hour: number } {
+  const t = new Date(now.getTime() + 7 * 3_600_000);
+  return { date: t.toISOString().slice(0, 10), hour: t.getUTCHours() };
+}
+
+/**
+ * A failed run alerts once per streak (handleHeartbeat), so a job that stays red would be forgotten.
+ * Once a day, in FAILED_REMINDER_HOUR, list every job whose last run failed and that already alerted
+ * (held streaks have said nothing yet). Null outside that hour, when it was sent today, or when all is well.
+ */
+export function failedReminder(
+  specs: HeartbeatSpec[],
+  records: Record<string, HeartbeatRecord | null>,
+  now: Date,
+  lastSentDate: string | null,
+): { date: string; line: string } | null {
+  const { date, hour } = bangkokDay(now);
+  if (hour !== FAILED_REMINDER_HOUR || lastSentDate === date) return null;
+  const jobs = jobsSummary(specs, records, now).failed.filter((job) => records[job]?.held !== true);
+  if (!jobs.length) return null;
+  const parts = jobs.map((job) => {
+    const streak = records[job]?.streak ?? 1;
+    return streak > 1 ? `${job} (ล้ม ${streak} รอบติด)` : job;
+  });
+  return { date, line: `🔴 ยังไม่ผ่าน: ${parts.join(', ')}` };
+}
+
 /** The public form of the summary: counts, no job names. */
 export function publicJobs(summary: JobsSummary): { total: number; late: number; failed: number } {
   return { total: summary.total, late: summary.late.length, failed: summary.failed.length };
