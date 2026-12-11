@@ -37,7 +37,7 @@ HEAD first; on 403/405/501 retry with GET. A network error or timeout (15 s) is 
 ### AC-02 — All up: heartbeat ok, no message
 Posts heartbeat `static-sweep` `{ok:true, sites:n, paused:p}`, sends no Telegram message, exit 0.
 
-### AC-03 — Some down: one Telegram message, heartbeat not ok
+### AC-03 — Some down: one Telegram message, heartbeat not ok (failed = sorted `site:<host>` list)
 One message `[static-sweep] 🔴 n of m sites down:` with up to 20 `status url` lines (and "+k more"); heartbeat `{ok:false, failed:n}` so the Worker alerts too; exit 1.
 
 ### AC-04 — The list is generated and sane

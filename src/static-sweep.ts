@@ -79,6 +79,20 @@ export interface SweepDeps {
 }
 
 /** One sweep. Returns the exit code: 0 all up and recorded, 1 otherwise. */
+/**
+ * The heartbeat's `failed` list: one `site:<host>` per down site, sorted, [a-z0-9:-] only (the monitor's
+ * contract). The Worker alerts again whenever this list changes, so a newly down site is not hidden
+ * behind a streak that is already red (audit NEW-web-github-cost-01). Long lists are cut to stay short.
+ */
+export function failedNames(urls: string[], max = 40): string[] {
+  const names = [...new Set(urls.map((u) => {
+    let host = u;
+    try { host = new URL(u).host; } catch { /* keep the raw text */ }
+    return `site:${host.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 80);
+  }))].sort();
+  return names.length > max ? [...names.slice(0, max), `site:plus-${names.length - max}-more`] : names;
+}
+
 export async function runSweep({ sites, env, fetch: fetchFn, log }: SweepDeps): Promise<number> {
   const results = await pool(sites, CONCURRENCY, (u) => checkSite(u, fetchFn));
   const paused = results.filter((r) => r.paused);
@@ -105,7 +119,7 @@ export async function runSweep({ sites, env, fetch: fetchFn, log }: SweepDeps): 
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(
         down.length
-          ? { ok: false, failed: down.length, sites: results.length, paused: paused.length }
+          ? { ok: false, failed: failedNames(down.map((r) => r.url)), down: down.length, sites: results.length, paused: paused.length }
           : { ok: true, sites: results.length, paused: paused.length },
       ),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
