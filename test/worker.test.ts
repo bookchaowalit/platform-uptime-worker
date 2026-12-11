@@ -892,10 +892,29 @@ describe('scheduled', () => {
     reads.mockRestore();
     await kv.put('hb:job-capture', healthy);
     if (fault === 'marker shape') await kv.delete('hbstale:job-capture');
-    vi.setSystemTime(new Date('2026-10-23T10:12:00Z'));
+    // Heartbeat records are read at most every 15 minutes (HEARTBEAT_SCAN_MS).
+    vi.setSystemTime(new Date('2026-10-23T10:22:00Z'));
     await runCron('*/5 * * * *');
     expect(JSON.parse(kv.store.get('hb-summary')!).late).toEqual(['db-backup']);
     expect(telegram).toHaveLength(2);
+  });
+
+  it('reads heartbeat records at most every 15 minutes (MON-07 KV read budget)', async () => {
+    vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
+    for (const h of HEARTBEATS) await kv.put(`hb:${h.job}`, JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true }));
+    const reads = vi.spyOn(kv, 'get');
+    const hbReads = () => reads.mock.calls.filter(([key]) => String(key).startsWith('hb:')).length;
+    await runCron('*/5 * * * *');
+    expect(hbReads()).toBe(HEARTBEATS.length);
+    for (const minute of ['12', '17']) {
+      vi.setSystemTime(new Date(`2026-10-23T10:${minute}:00Z`));
+      await runCron('*/5 * * * *');
+    }
+    expect(hbReads()).toBe(HEARTBEATS.length);
+    vi.setSystemTime(new Date('2026-10-23T10:22:00Z'));
+    await runCron('*/5 * * * *');
+    expect(hbReads()).toBe(2 * HEARTBEATS.length);
+    reads.mockRestore();
   });
 
   it('drains parked alerts even if a stale marker cannot be written', async () => {

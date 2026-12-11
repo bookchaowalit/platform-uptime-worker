@@ -97,6 +97,13 @@ const MAX_TEXT = 3900;
  * and an unchanged shard state only every 10 minutes (the cross-shard watch allows 30).
  */
 const STATE_REWRITE_MS = 10 * 60_000;
+/**
+ * KV reads are the next limit (100,000 a day): reading every heartbeat record and stale marker on each
+ * 5-minute run cost 2 x jobs x 288 reads a day (about 52,000 for 90 jobs). Shard 0 reads them at most
+ * every 15 minutes instead; failed runs still alert at once from the heartbeat handler, and the shortest
+ * heartbeat window is 1 h, so a late job is reported at most about 15 minutes later than before.
+ */
+const HEARTBEAT_SCAN_MS = 15 * 60_000;
 
 function bounded(text: string): string {
   return text.length <= MAX_TEXT ? text : `${text.slice(0, MAX_TEXT - 12)}… (cut)`;
@@ -128,6 +135,7 @@ async function readShard(env: Env, shard: number): Promise<ShardState> {
     staleWatch: state.staleWatch ?? {},
     watchSince: state.watchSince,
     writtenAt: state.writtenAt,
+    heartbeatScanAt: state.heartbeatScanAt,
   };
 }
 
@@ -425,10 +433,13 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
       timestamp: now.toISOString() };
   }
 
-  // Shard 0 also watches the scheduled jobs.
+  // Shard 0 also watches the scheduled jobs, reading their records at most every HEARTBEAT_SCAN_MS.
   const staleMarks: string[] = [];
   let reminderSent: string | null = null;
-  if (shard === 0) {
+  const lastScan = previous.heartbeatScanAt ? Date.parse(previous.heartbeatScanAt) : NaN;
+  const scanHeartbeats = shard === 0
+    && (!Number.isFinite(lastScan) || now.getTime() - lastScan >= HEARTBEAT_SCAN_MS - 30_000);
+  if (scanHeartbeats) {
     const records: Record<string, HeartbeatRecord | null> = {};
     const alerted: Record<string, string | null> = {};
     const readable = [];
@@ -490,7 +501,8 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
   const pendingAlerts = queued.length ? await deliver(env, queued) : [];
 
   // The queue is durable before anything that would suppress regenerating an alert is written.
-  const next: ShardState = { targets: state, pendingAlerts, staleWatch: stale.watch, watchSince };
+  const next: ShardState = { targets: state, pendingAlerts, staleWatch: stale.watch, watchSince,
+    heartbeatScanAt: scanHeartbeats ? now.toISOString() : previous.heartbeatScanAt };
   const changed = essence(next) !== essence(previous);
   const due = !previous.writtenAt || now.getTime() - Date.parse(previous.writtenAt) >= STATE_REWRITE_MS;
   // A sleeping service is probed once an hour; that probe time must land, or it looks unprobed.

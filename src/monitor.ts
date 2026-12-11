@@ -44,6 +44,8 @@ export interface ShardState {
   watchSince?: string;
   /** When this state was last written; unchanged states are rewritten only every few runs (KV budget). */
   writtenAt?: string;
+  /** When shard 0 last read every heartbeat record (ISO time). */
+  heartbeatScanAt?: string;
 }
 
 /** Undelivered alert lines kept for retry; the oldest are dropped beyond this. */
