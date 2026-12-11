@@ -7,7 +7,7 @@ import { HEARTBEATS } from '../src/targets';
 
 type Call = { url: string; method: string; body?: string };
 
-function fakeFetch(answer: (url: string, method: string) => number | 'error', calls: Call[] = [], inflight = { now: 0, max: 0 }) {
+function fakeFetch(answer: (url: string, method: string) => number | 'error' | 'paused', calls: Call[] = [], inflight = { now: 0, max: 0 }) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -18,6 +18,7 @@ function fakeFetch(answer: (url: string, method: string) => number | 'error', ca
     inflight.now--;
     const a = answer(url, method);
     if (a === 'error') throw new TypeError('fetch failed');
+    if (a === 'paused') return new Response(null, { status: 503, headers: { 'x-vercel-error': 'DEPLOYMENT_PAUSED' } });
     return new Response(null, { status: a });
   }) as typeof fetch;
 }
@@ -109,5 +110,18 @@ describe('SPEC-003 static sweep', () => {
     await checkSite('https://a/', f);
     expect(cancelled).toBe(1);
   });
-});
 
+  it('AC-07 a paused Vercel site is counted as paused, not down: no alert, heartbeat ok', async () => {
+    expect(await checkSite('https://p/', fakeFetch(() => 'paused'))).toEqual({ url: 'https://p/', status: 503, up: false, paused: true });
+    expect(await checkSite('https://q/', fakeFetch(() => 503))).toEqual({ url: 'https://q/', status: 503, up: false });
+    const calls: Call[] = [];
+    const lines: string[] = [];
+    const answer = (u: string) => (u.includes('heartbeat') ? 200 : u.includes('paused') ? 'paused' : 200);
+    const code = await runSweep({ sites: ['https://a/', 'https://paused-1/', 'https://paused-2/'], env, fetch: fakeFetch(answer, calls), log: (l) => lines.push(l) });
+    expect(code).toBe(0);
+    expect(calls.some((c) => c.url.includes('api.telegram.org'))).toBe(false);
+    const hb = calls.find((c) => c.url.endsWith('/heartbeat/static-sweep'))!;
+    expect(JSON.parse(hb.body!)).toEqual({ ok: true, sites: 3, paused: 2 });
+    expect(lines[0]).toBe('checked 3 sites, 0 down, 2 paused');
+  });
+});

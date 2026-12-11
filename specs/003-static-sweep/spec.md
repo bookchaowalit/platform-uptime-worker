@@ -35,7 +35,7 @@ is enough for sites that change only when someone deploys them.
 HEAD first; on 403/405/501 retry with GET. A network error or timeout (15 s) is retried once. 4xx/5xx after that is down.
 
 ### AC-02 — All up: heartbeat ok, no message
-Posts heartbeat `static-sweep` `{ok:true, sites:n}`, sends no Telegram message, exit 0.
+Posts heartbeat `static-sweep` `{ok:true, sites:n, paused:p}`, sends no Telegram message, exit 0.
 
 ### AC-03 — Some down: one Telegram message, heartbeat not ok
 One message `[static-sweep] 🔴 n of m sites down:` with up to 20 `status url` lines (and "+k more"); heartbeat `{ok:false, failed:n}` so the Worker alerts too; exit 1.
@@ -48,6 +48,9 @@ At most 8 requests in flight.
 
 ### AC-06 — The Worker watches the sweep
 `HEARTBEATS` has `static-sweep` with a 26 h window.
+
+### AC-07 — A site paused on purpose is not down
+A `503` with `x-vercel-error: DEPLOYMENT_PAUSED` (the owner paused the Vercel project) counts as paused: it is not in the down list, sends no Telegram message and does not make the heartbeat not ok. The log line and heartbeat give the paused count. Any other 503 is still down.
 
 ## 4. Rollback
 
