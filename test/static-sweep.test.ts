@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSite, runSweep, type SweepEnv } from '../src/static-sweep';
+import { failedNames, checkSite, runSweep, type SweepEnv } from '../src/static-sweep';
 import { STATIC_SITES } from '../src/static-sites';
 import { HEARTBEATS } from '../src/targets';
 
@@ -64,7 +64,21 @@ describe('SPEC-003 static sweep', () => {
     expect(text).toContain('25 of 25');
     expect(text).toContain('+5 more');
     const hb = calls.find((c) => c.url.endsWith('/heartbeat/static-sweep'))!;
-    expect(JSON.parse(hb.body!)).toMatchObject({ ok: false, failed: 25 });
+    const body = JSON.parse(hb.body!);
+    expect(body).toMatchObject({ ok: false, down: 25 });
+    expect(body.failed).toHaveLength(25);
+    expect(body.failed[0]).toBe('site:s0');
+  });
+
+  it('the failed list names each down site, sorted, within the monitor charset, and is cut when long', () => {
+    expect(failedNames(['https://B.example.com/', 'https://a.vercel.app/x', 'https://a.vercel.app/'])).toEqual([
+      'site:a-vercel-app',
+      'site:b-example-com',
+    ]);
+    for (const n of failedNames(['https://x_y.example.com:8443/'])) expect(n).toMatch(/^[a-z0-9:-]+$/);
+    const many = failedNames(Array.from({ length: 50 }, (_, i) => `https://s${String(i).padStart(2, '0')}/`));
+    expect(many).toHaveLength(41);
+    expect(many[40]).toBe('site:plus-10-more');
   });
 
   it('AC-04 the generated list is unique https URLs ending in a slash', () => {
