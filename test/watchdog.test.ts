@@ -32,7 +32,7 @@ function fakeFetch(opts: {
     const url = String(input);
     calls.push({ url, init });
     if (url.startsWith('https://api.github.com/')) return (opts.runs ?? (() => new Response('no', { status: 500 })))();
-    if (url.startsWith('https://api.telegram.org/')) return (opts.telegram ?? (() => new Response('{}')))();
+    if (url.startsWith('https://api.telegram.org/')) return (opts.telegram ?? (() => Response.json({ ok: true })))();
     if (url.startsWith('https://ntfy.test/')) return (opts.ntfy ?? (() => new Response('{}')))();
     if (url === ENV.HEARTBEAT_URL) return (opts.heartbeat ?? (() => Response.json({ recorded: true })))();
     if (url === ENV.STATUS_URL) return (opts.status ?? (() => new Response('nope', { status: 500 })))();
@@ -120,6 +120,7 @@ describe('runWatchdog', () => {
   it('AC-05 Telegram failure or missing config still exits 1 and never logs a secret', async () => {
     const variants: { env: WatchdogEnv; telegram?: () => Response }[] = [
       { env: ENV, telegram: () => new Response('{"description":"Unauthorized tg-secret"}', { status: 401 }) },
+      { env: ENV, telegram: () => Response.json({ ok: false, description: 'Unauthorized tg-secret' }) },
       {
         env: ENV,
         telegram: () => {
@@ -134,7 +135,7 @@ describe('runWatchdog', () => {
       const l = logs();
       expect(await runWatchdog({ env: v.env, fetch: f.fn, now: NOW, log: l.log })).toBe(1);
       const out = l.lines.join('\n');
-      expect(out).toMatch(/telegram/i);
+      expect(out).toContain('telegram: alert NOT sent');
       expect(out).not.toContain('tg-secret');
       expect(out).not.toContain('hb-secret');
     }
@@ -222,14 +223,20 @@ describe('runWatchdog', () => {
       }
     });
 
-    it('AC-09 a failing heartbeat sends no recovery (no hourly repeat)', async () => {
-      const f = fakeFetch({
-        status: () => statusBody(minutesAgo(1)),
-        heartbeat: () => new Response('no', { status: 401 }),
-        runs: runs({ id: 7, conclusion: 'failure' }),
-      });
-      expect(await runWatchdog({ env: GH, fetch: f.fn, now: NOW, log: () => {} })).toBe(1);
-      expect(f.calls.some((c) => c.url.includes('telegram'))).toBe(false);
+    it.each([
+      ['HTTP refusal', () => Response.json({ recorded: true }, { status: 503 })],
+      ['negative receipt', () => Response.json({ recorded: false })],
+      ['missing receipt', () => Response.json({ ok: true })],
+      ['non-boolean receipt', () => Response.json({ recorded: 'true' })],
+      ['non-JSON body', () => new Response('<html>unconfirmed</html>')],
+      ['empty success', () => new Response(null, { status: 204 })],
+    ])('AC-09 sends no recovery for %s', async (_description, heartbeat) => {
+      const f = fakeFetch({ status: () => statusBody(minutesAgo(1)), heartbeat, runs: runs({ id: 7, conclusion: 'failure' }) });
+      const l = logs();
+      expect(await runWatchdog({ env: GH, fetch: f.fn, now: NOW, log: l.log })).toBe(1);
+      expect(f.calls.map((c) => c.url)).toEqual([ENV.STATUS_URL, ENV.HEARTBEAT_URL]);
+      expect(l.lines).not.toContain('heartbeat: recorded');
+      expect(l.lines.some((line) => line.includes('not recorded'))).toBe(true);
     });
 
     it('AC-09 a broken monitor never asks GitHub (alert only)', async () => {

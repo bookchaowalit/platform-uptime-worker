@@ -21,12 +21,20 @@ Cloudflare Worker that monitors your services 24/7 on the **free tier**.
   Everything else is probed every 5 minutes.
 - Telegram alert when a target fails twice in a row (about 10 minutes), a reminder every 6 hours
   while it stays down, and a recovery message.
+  The Worker, watchdog and static sweep confirm both an HTTP success and `ok: true` in the
+  Telegram receipt. The Worker keeps alerts queued until it receives that confirmation.
 - Heartbeats for scheduled jobs: `POST /heartbeat/<job>` with `Authorization: Bearer
   <HEARTBEAT_TOKEN>`. A report with `"ok": false` alerts straight away; a job that misses its window
   (`db-backup`: 26 hours) alerts too.
+  If one heartbeat record or stale-alert marker is unavailable, the shard keeps probing, retries
+  queued alerts and checks the other jobs. The public jobs summary stays at its last complete result
+  until all records can be read again. A failed marker write can cause the overdue alert to repeat.
 - `/` (SPEC-002): public status page for customers, Thai first, services grouped by product (Life OS, Finance, CRM, AI, data, platform, websites) with an overall verdict; stale probes show as "no recent data". Linked from SaaS footers.
 - `/status`: public JSON limited to own services, without URLs or errors. With
   `Authorization: Bearer <MONITOR_TOKEN>` it returns everything, heartbeats included.
+- A successful heartbeat with a newer `bronze_snapshot.observed_at` or `snapshot_date` persists immediately.
+  Repeated evidence can reuse the existing record during the write grace, and an older Bronze observation
+  preserves the newer stored success.
 - `/check?shard=0|1` (token-protected) probes one shard right away and reports, read-only: it never writes state or sends alerts.
 - Each shard stores only the targets it owns, and `/status` reads every target from its own shard,
   with `stale: true` when the last probe is older than 30 minutes (2.5 hours for sleeping services).

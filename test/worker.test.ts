@@ -9,6 +9,7 @@ import { HEARTBEATS, SHARDS, TARGETS } from '../src/targets';
 const ORIGIN = 'https://monitor.test';
 const MONITOR_TOKEN = 'monitor-secret';
 const HEARTBEAT_TOKEN = 'heartbeat-secret';
+const APPLE_HEALTH_RECEIPT_TOKEN = 'apple-receipt-secret';
 
 class MemoryKV {
   store = new Map<string, string>();
@@ -61,6 +62,7 @@ let telegram: string[];
 let telegramUp: boolean;
 let ntfy: string[];
 const NTFY = { NTFY_TOPIC: 'test-topic-0123456789abcdef', NTFY_URL: 'https://ntfy.test' };
+let telegramReply: (() => Response) | undefined;
 let probed: string[];
 let failing: Set<string>;
 
@@ -69,6 +71,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     MONITOR_KV: kv as unknown as KVNamespace,
     MONITOR_TOKEN,
     HEARTBEAT_TOKEN,
+    APPLE_HEALTH_RECEIPT_TOKEN,
     TELEGRAM_BOT_TOKEN: '123:test',
     TELEGRAM_CHAT_ID: '42',
     ...overrides,
@@ -95,6 +98,7 @@ beforeEach(() => {
   telegram = [];
   telegramUp = true;
   ntfy = [];
+  telegramReply = undefined;
   probed = [];
   failing = new Set();
   vi.stubGlobal('caches', { default: cache });
@@ -106,6 +110,7 @@ beforeEach(() => {
         if (!telegramUp) return new Response('down', { status: 502 });
         const text = JSON.parse(String(init?.body)).text as string;
         if (text.length > 4096 || text.includes('REFUSE')) return new Response('bad request', { status: 400 });
+        if (telegramReply) return telegramReply();
         telegram.push(text);
         return Response.json({ ok: true });
       }
@@ -272,6 +277,70 @@ describe('/heartbeat/<job>', () => {
     expect((await call(beat('not-a-job', { ok: true }))).status).toBe(404);
   });
 
+  it('records a private date-only receipt with bounded retention and no alert', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T17:05:00Z')); // 00:05 on 3 December in Bangkok
+    const put = vi.spyOn(kv, 'put');
+    try {
+      const res = await call(beat('apple-health-ingest', { day: '2026-12-02' }, APPLE_HEALTH_RECEIPT_TOKEN));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ recorded: true });
+      const key = 'hb:apple-health-ingest:2026-12-02';
+      expect(JSON.parse(kv.store.get(key)!)).toEqual({
+        at: '2026-12-02T17:05:00.000Z', day: '2026-12-02', ok: true,
+      });
+      expect(put).toHaveBeenCalledWith(key, expect.any(String), { expirationTtl: 7 * 86_400 });
+      for (const headers of [{}, bearer(MONITOR_TOKEN)]) {
+        const status = await call(request('/status', { headers }));
+        expect(await status.text()).not.toContain('apple-health-ingest');
+      }
+      expect(telegram).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects unauthorized, malformed, backfilled and future Apple Health receipts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
+    try {
+      const valid = { day: '2026-12-02' };
+      expect((await call(beat('apple-health-ingest', valid))).status).toBe(401);
+      expect((await call(beat('apple-health-ingest', valid, MONITOR_TOKEN))).status).toBe(401);
+      expect((await call(beat('db-backup', { ok: true }, APPLE_HEALTH_RECEIPT_TOKEN))).status).toBe(401);
+      expect((await call(beat('apple-health-ingest', valid, APPLE_HEALTH_RECEIPT_TOKEN),
+        makeEnv({ APPLE_HEALTH_RECEIPT_TOKEN: undefined }))).status).toBe(503);
+      for (const body of [null, [], {}, { day: '2026-12-01' }, { day: '2026-12-03' },
+        { day: '2026-12-02', value: 17 }]) {
+        expect((await call(beat('apple-health-ingest', body, APPLE_HEALTH_RECEIPT_TOKEN))).status).toBe(400);
+      }
+      expect((await call(request('/heartbeat/apple-health-ingest', {
+        method: 'POST', headers: bearer(APPLE_HEALTH_RECEIPT_TOKEN), body: 'invalid',
+      }))).status).toBe(400);
+      expect(kv.puts).toEqual([]);
+      expect(telegram).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not acknowledge or alert on an Apple Health receipt that could not be stored', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
+    const put = vi.spyOn(kv, 'put').mockRejectedValue(new Error('test-only KV error'));
+    const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await call(beat('apple-health-ingest', { day: '2026-12-02' }, APPLE_HEALTH_RECEIPT_TOKEN));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ recorded: false });
+      expect(put).toHaveBeenCalledTimes(2);
+      expect(telegram).toEqual([]);
+    } finally {
+      logger.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('records a successful run without alerting', async () => {
     const res = await call(beat('db-backup', { ok: true, databases: 3 }));
     expect(await res.json()).toEqual({ recorded: true });
@@ -429,6 +498,38 @@ describe('/heartbeat/<job>', () => {
     expect(kv.puts).toEqual(['hb:job-capture']);
   });
 
+  it('records a new verified Bronze observation during grace and keeps it over a replay', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T19:28:37Z'));
+    const previous = { observed_at: '2026-12-02T18:25:59+00:00', datasets: { feed_items: 7, feed_runs: 8 } };
+    const current = { observed_at: '2026-12-02T19:26:01Z', datasets: { feed_items: 9, feed_runs: 10 } };
+    await kv.put('hb:open-feeds', JSON.stringify({
+      at: '2026-12-02T18:32:37Z', ok: true, detail: { bronze_snapshot: previous },
+    }));
+    kv.puts = [];
+    const accepted = await call(beat('open-feeds', { ok: true, bronze_snapshot: current }));
+    expect(await accepted.json()).toEqual({ recorded: true });
+    expect(kv.puts).toEqual(['hb:open-feeds']);
+    expect(JSON.parse(kv.store.get('hb:open-feeds')!).detail.bronze_snapshot).toEqual(current);
+
+    await call(beat('open-feeds', { ok: true, bronze_snapshot: current }));
+    vi.setSystemTime(new Date('2026-12-02T21:00:00Z'));
+    await call(beat('open-feeds', { ok: true, bronze_snapshot: previous }));
+    expect(kv.puts).toEqual(['hb:open-feeds']);
+    expect(JSON.parse(kv.store.get('hb:open-feeds')!).detail.bronze_snapshot).toEqual(current);
+  });
+
+  it('records the first verified daily Bronze snapshot during grace', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T03:25:00Z'));
+    await kv.put('hb:github-activity', JSON.stringify({ at: '2026-12-02T03:12:00Z', ok: true }));
+    kv.puts = [];
+    const snapshot = { snapshot_date: '2026-12-02', datasets: { github_repos: 4, github_events: 0 } };
+    await call(beat('github-activity', { ok: true, bronze_snapshot: snapshot }));
+    expect(kv.puts).toEqual(['hb:github-activity']);
+    expect(JSON.parse(kv.store.get('hb:github-activity')!).detail.bronze_snapshot).toEqual(snapshot);
+  });
+
   it('always writes a failed run and the first good run after it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-12T12:00:00Z'));
@@ -556,6 +657,31 @@ describe('scheduled', () => {
     }
     expect(ntfy).toEqual([`🔴 ${target.name} ล่ม (HTTP 503)`]);
     expect(JSON.parse(kv.store.get('state:1')!).pendingAlerts).toEqual([`🔴 ${target.name} ล่ม (HTTP 503)`]);
+  });
+
+  it.each([
+    ['a rejected JSON response', () => Response.json({ ok: false, description: 'private provider text' })],
+    ['an invalid JSON response', () => new Response('<html>unavailable</html>')],
+    ['an empty JSON receipt', () => Response.json(null)],
+    ['a non-boolean receipt', () => Response.json({ ok: 'true' })],
+  ])('keeps a heartbeat alert through HTTP 200 with %s until Telegram accepts it', async (_name, reply) => {
+    vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
+    for (const h of HEARTBEATS) await kv.put(`hb:${h.job}`, JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true }));
+    telegramReply = reply;
+    const res = await call(request('/heartbeat/db-backup', {
+      method: 'POST', headers: bearer(HEARTBEAT_TOKEN), body: JSON.stringify({ ok: false, failed: ['fixture'] }),
+    }));
+    expect(await res.json()).toEqual({ recorded: true });
+    const keys = [...kv.store.keys()].filter((key) => key.startsWith('hbalert:db-backup:'));
+    expect(keys).toHaveLength(1);
+    await runCron('*/5 * * * *');
+    expect(kv.store.has(keys[0])).toBe(true);
+    expect(telegram).toEqual([]);
+    telegramReply = undefined;
+    await runCron('*/5 * * * *');
+    expect(kv.store.has(keys[0])).toBe(false);
+    expect(telegram).toEqual(['[monitor] 🔴 db-backup รันไม่ผ่าน: fixture']);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('private provider text');
   });
 
   it('a parked alert Telegram refuses does not block the next one', async () => {
@@ -735,6 +861,56 @@ describe('scheduled', () => {
     vi.setSystemTime(new Date("2026-10-23T01:10:00Z"));
     await runCron("*/5 * * * *");
     expect(reminders()).toHaveLength(1);
+  });
+
+  it.each(['record', 'record shape', 'marker', 'marker shape'] as const)('continues shard 0 when one heartbeat %s is unavailable', async (fault) => {
+    vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
+    const healthy = JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true });
+    for (const h of HEARTBEATS) if (h.job !== 'db-backup') await kv.put(`hb:${h.job}`, healthy);
+    const previousSummary = JSON.stringify({ total: HEARTBEATS.length, late: [], failed: [] });
+    await kv.put('hb-summary', previousSummary);
+    await kv.put('hbalert:job-capture:1:a', '🔴 parked incident');
+    const errors = vi.mocked(console.error);
+    if (fault === 'record') await kv.put('hb:job-capture', 'not valid heartbeat JSON');
+    if (fault === 'record shape') await kv.put('hb:job-capture', JSON.stringify({ at: 'invalid date', ok: 'true' }));
+    if (fault === 'marker shape') await kv.put('hbstale:job-capture', 'invalid date');
+    const get = kv.get.bind(kv);
+    const reads = vi.spyOn(kv, 'get').mockImplementation((key, type) => {
+      if (fault === 'marker' && key === 'hbstale:job-capture') throw new Error('private KV failure');
+      return get(key, type);
+    });
+    await runCron('*/5 * * * *');
+    expect(kv.store.get('hb-summary')).toBe(previousSummary);
+    expect(kv.store.has('state:0')).toBe(true);
+    expect(kv.store.get('hbstale:job-capture')).toBe(fault === 'marker shape' ? 'invalid date' : undefined);
+    expect(telegram).toEqual([
+      '[monitor] 🟡 db-backup ไม่รายงานเกิน 26 ชม. · ยังไม่เคยรายงาน',
+      '[monitor] 🔴 parked incident',
+    ]);
+    expect(errors).toHaveBeenCalled();
+    expect(JSON.stringify(errors.mock.calls)).not.toContain('private KV failure');
+    reads.mockRestore();
+    await kv.put('hb:job-capture', healthy);
+    if (fault === 'marker shape') await kv.delete('hbstale:job-capture');
+    vi.setSystemTime(new Date('2026-10-23T10:12:00Z'));
+    await runCron('*/5 * * * *');
+    expect(JSON.parse(kv.store.get('hb-summary')!).late).toEqual(['db-backup']);
+    expect(telegram).toHaveLength(2);
+  });
+
+  it('drains parked alerts even if a stale marker cannot be written', async () => {
+    vi.setSystemTime(new Date('2026-10-23T10:07:00Z'));
+    for (const h of HEARTBEATS) if (h.job !== 'db-backup') await kv.put(`hb:${h.job}`, JSON.stringify({ at: '2026-10-23T10:00:00Z', ok: true }));
+    await kv.put('hbalert:job-capture:1:a', '🔴 parked incident');
+    const put = kv.put.bind(kv);
+    vi.spyOn(kv, 'put').mockImplementation((key, value) => {
+      if (key === 'hbstale:db-backup') throw new Error('temporary write failure');
+      return put(key, value);
+    });
+    await runCron('*/5 * * * *');
+    expect(kv.store.has('state:0')).toBe(true);
+    expect(kv.store.has('hbalert:job-capture:1:a')).toBe(false);
+    expect(telegram.at(-1)).toBe('[monitor] 🔴 parked incident');
   });
 });
 

@@ -36,11 +36,13 @@ import { withOptionalSentry, type WorkerHandler } from './sentry';
 import { STATUS_PAGE, STATUS_PAGE_HEADERS } from './status-page';
 import { maybeGatewayReport, REPORT_CRON } from './gateway-report';
 import { sendBackup, type BackupEnv } from './backup.ts';
+import { responseHasReceipt } from './receipt.ts';
 
 export interface Env extends BackupEnv {
   MONITOR_KV: KVNamespace;
   MONITOR_TOKEN?: string;
   HEARTBEAT_TOKEN?: string;
+  APPLE_HEALTH_RECEIPT_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
   /** Sentry error reporting; unset = Sentry stays off and the handler runs exactly as before. */
@@ -60,6 +62,8 @@ const PROBE_CONCURRENCY = 6;
 
 const stateKey = (shard: number) => `state:${shard}`;
 const heartbeatKey = (job: string) => `hb:${job}`;
+const APPLE_HEALTH_RECEIPT = 'apple-health-ingest';
+const APPLE_HEALTH_RETENTION_SECONDS = 7 * 86_400;
 const staleKey = (job: string) => `hbstale:${job}`;
 // Names of late or failed jobs for the public status, rewritten by shard 0 only when it changes.
 const JOBS_SUMMARY_KEY = 'hb-summary';
@@ -235,12 +239,25 @@ async function handleManualCheck(request: Request, env: Env): Promise<Response> 
   return Response.json(await runShard(env, shard, { readOnly: true }));
 }
 
+function bronzeObservationTime(detail: unknown, receivedAt: number): number {
+  if (!detail || typeof detail !== 'object' || !('bronze_snapshot' in detail)) return -Infinity;
+  const proof = detail.bronze_snapshot;
+  if (!proof || typeof proof !== 'object') return -Infinity;
+  const marker = 'observed_at' in proof ? proof.observed_at : 'snapshot_date' in proof ? proof.snapshot_date : null;
+  if (typeof marker !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:Z|\+00:00))?$/.test(marker)) {
+    return -Infinity;
+  }
+  const when = Date.parse(marker);
+  return when <= receivedAt ? when : -Infinity;
+}
+
 async function handleHeartbeat(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'POST') return Response.json({ error: 'Use POST' }, { status: 405 });
-  if (!env.HEARTBEAT_TOKEN?.trim()) return Response.json({ error: 'Heartbeats are disabled' }, { status: 503 });
-  if (!authorized(request, env.HEARTBEAT_TOKEN)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
-
   const job = url.pathname.slice('/heartbeat/'.length);
+  const token = job === APPLE_HEALTH_RECEIPT ? env.APPLE_HEALTH_RECEIPT_TOKEN : env.HEARTBEAT_TOKEN;
+  if (!token?.trim()) return Response.json({ error: 'Heartbeats are disabled' }, { status: 503 });
+  if (!authorized(request, token)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  if (job === APPLE_HEALTH_RECEIPT) return recordAppleHealthReceipt(request, env);
   if (!HEARTBEATS.some((h) => h.job === job)) return Response.json({ error: 'Unknown job' }, { status: 404 });
 
   let detail: unknown = null;
@@ -299,10 +316,16 @@ async function handleHeartbeat(request: Request, env: Env, url: URL): Promise<Re
         ...(held ? { held } : {}),
         ...(parked ? { parked } : {}),
       };
-  const fresh = ok && last?.ok === true && now.getTime() - Date.parse(last.at) < heartbeatGraceHours(spec) * 3_600_000;
+  const receivedAt = now.getTime();
+  const incomingBronze = bronzeObservationTime(detail, receivedAt);
+  const storedBronze = bronzeObservationTime(last?.detail, receivedAt);
+  const replay = Number.isFinite(incomingBronze) && incomingBronze < storedBronze;
+  const withinGrace = last && receivedAt - Date.parse(last.at) < heartbeatGraceHours(spec) * 3_600_000;
+  // A success that advances the Bronze observation must be stored even during the write grace.
+  const reuse = ok && last?.ok === true && (replay || (withinGrace && incomingBronze <= storedBronze));
   // KV allows one write per second per key and can refuse (429); it is retried once and then reported
   // as not recorded.
-  const stored = fresh || (await putRetry(env, heartbeatKey(job), JSON.stringify(record)));
+  const stored = reuse || (await putRetry(env, heartbeatKey(job), JSON.stringify(record)));
   if (stored && recover) await noteRecovery(env, job, last!.parked === true || backlog);
   // Neither sent nor parked: answer 503 so the job reports again instead of the alert vanishing.
   if (!alerted) return Response.json({ recorded: stored, alerted: false }, { status: 503 });
@@ -346,10 +369,25 @@ function failedList(detail: unknown): string {
   return Array.isArray(failed) ? failed.map(String).join(', ') : '';
 }
 
-async function putRetry(env: Env, key: string, value: string): Promise<boolean> {
+/** Date-only receipts stay outside the public job totals and the alerting loop. */
+async function recordAppleHealthReceipt(request: Request, env: Env): Promise<Response> {
+  const body: unknown = await request.json().catch(() => null);
+  const now = new Date();
+  const day = new Date(now.getTime() + (7 - 24) * 3_600_000).toISOString().slice(0, 10);
+  if (!body || typeof body !== 'object' || !('day' in body) || body.day !== day || Object.keys(body).length !== 1) {
+    return Response.json({ error: 'Invalid receipt day' }, { status: 400 });
+  }
+  const recorded = await putRetry(
+    env, heartbeatKey(`${APPLE_HEALTH_RECEIPT}:${day}`), JSON.stringify({ at: now.toISOString(), day, ok: true }),
+    { expirationTtl: APPLE_HEALTH_RETENTION_SECONDS },
+  );
+  return Response.json({ recorded }, { status: recorded ? 200 : 503 });
+}
+
+async function putRetry(env: Env, key: string, value: string, options?: KVNamespacePutOptions): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await env.MONITOR_KV.put(key, value);
+      await env.MONITOR_KV.put(key, value, options);
       return true;
     } catch (error) {
       console.error('KV write failed', error instanceof Error ? error.name : 'unknown error');
@@ -393,25 +431,40 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
   if (shard === 0) {
     const records: Record<string, HeartbeatRecord | null> = {};
     const alerted: Record<string, string | null> = {};
+    const readable = [];
     for (const h of HEARTBEATS) {
-      records[h.job] = await env.MONITOR_KV.get<HeartbeatRecord>(heartbeatKey(h.job), 'json');
-      alerted[h.job] = await env.MONITOR_KV.get(staleKey(h.job));
+      try {
+        const record = await env.MONITOR_KV.get<HeartbeatRecord>(heartbeatKey(h.job), 'json');
+        if (record !== null && (typeof record.ok !== 'boolean' || typeof record.at !== 'string' || !Number.isFinite(Date.parse(record.at)))) {
+          throw new TypeError('Invalid heartbeat record');
+        }
+        const marker = await env.MONITOR_KV.get(staleKey(h.job));
+        if (marker !== null && !Number.isFinite(Date.parse(marker))) throw new TypeError('Invalid heartbeat stale marker');
+        records[h.job] = record;
+        alerted[h.job] = marker;
+        readable.push(h);
+      } catch (error) {
+        console.error('Heartbeat KV read failed', h.job, error instanceof Error ? error.name : 'unknown error');
+      }
     }
-    for (const spec of staleHeartbeats(HEARTBEATS, records, alerted, now)) {
+    for (const spec of staleHeartbeats(readable, records, alerted, now)) {
       const last = records[spec.job]?.at;
       fresh.push(`🟡 ${spec.job} ไม่รายงานเกิน ${spec.maxAgeHours} ชม. · ${last ? `ล่าสุด ${bangkokTime(last)}` : 'ยังไม่เคยรายงาน'}`);
       staleMarks.push(spec.job);
     }
-    // A failed summary write only leaves the public status a run behind; it never blocks alerts.
-    try {
-      const summary = JSON.stringify(jobsSummary(HEARTBEATS, records, now));
-      if ((await env.MONITOR_KV.get(JOBS_SUMMARY_KEY)) !== summary) await env.MONITOR_KV.put(JOBS_SUMMARY_KEY, summary);
-    } catch {
-      /* next run retries */
+    // Publish only complete job summaries. Other probes and alerts continue during a KV fault.
+    if (readable.length === HEARTBEATS.length) {
+      try {
+        const summary = JSON.stringify(jobsSummary(HEARTBEATS, records, now));
+        if ((await env.MONITOR_KV.get(JOBS_SUMMARY_KEY)) !== summary) await env.MONITOR_KV.put(JOBS_SUMMARY_KEY, summary);
+      } catch {
+        /* next run retries */
+      }
     }
     // A failed run alerts once per streak; once a day the jobs still failing are listed again. The KV read
     // happens only in the reminder hour, and the sent-date is written after the alert queue is durable.
-    if (bangkokDay(now).hour === FAILED_REMINDER_HOUR) {
+    // Like the summary, it waits for a run that could read every heartbeat, so no failing job is left out.
+    if (readable.length === HEARTBEATS.length && bangkokDay(now).hour === FAILED_REMINDER_HOUR) {
       try {
         const reminder = failedReminder(HEARTBEATS, records, now, await env.MONITOR_KV.get(FAILED_REMINDER_KEY));
         if (reminder) {
@@ -443,8 +496,20 @@ async function runShard(env: Env, shard: number, opts: { readOnly: boolean; sche
   // A sleeping service is probed once an hour; that probe time must land, or it looks unprobed.
   const sleeperProbed = targets.some((t) => t.sleeps);
   if (changed || due || sleeperProbed) await env.MONITOR_KV.put(stateKey(shard), JSON.stringify({ ...next, writtenAt: now.toISOString() }));
-  await Promise.all(staleMarks.map((job) => env.MONITOR_KV.put(staleKey(job), now.toISOString())));
-  if (reminderSent) await env.MONITOR_KV.put(FAILED_REMINDER_KEY, reminderSent);
+  await Promise.all(staleMarks.map(async (job) => {
+    try {
+      await env.MONITOR_KV.put(staleKey(job), now.toISOString());
+    } catch (error) {
+      console.error('Heartbeat stale marker write failed', job, error instanceof Error ? error.name : 'unknown error');
+    }
+  }));
+  if (reminderSent) {
+    try {
+      await env.MONITOR_KV.put(FAILED_REMINDER_KEY, reminderSent);
+    } catch (error) {
+      console.error('Failed-job reminder date write failed', error instanceof Error ? error.name : 'unknown error');
+    }
+  }
 
   // Parked failed-run alerts: each key is deleted only after Telegram accepted that alert.
   if (shard === 0 && !pendingAlerts.length) {
@@ -543,8 +608,9 @@ async function sendTelegram(env: Env, text: string): Promise<boolean> {
       // Bounded here too, so no caller can send a text Telegram refuses (limit 4 096).
       body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: `[monitor] ${bounded(text)}`, disable_web_page_preview: true }),
     });
-    if (!response.ok) console.error('Telegram send failed', response.status);
-    return response.ok;
+    const accepted = await responseHasReceipt(response, 'ok');
+    if (!accepted) console.error('Telegram send not confirmed', response.status);
+    return accepted;
   } catch (error) {
     // Name only: a fetch error message can carry the request URL, which holds the bot token.
     console.error('Telegram send failed', error instanceof Error ? error.name : 'unknown error');

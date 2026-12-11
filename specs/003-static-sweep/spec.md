@@ -35,7 +35,9 @@ is enough for sites that change only when someone deploys them.
 HEAD first; on 403/405/501 retry with GET. A network error or timeout (15 s) is retried once. 4xx/5xx after that is down.
 
 ### AC-02 — All up: heartbeat ok, no message
-Posts heartbeat `static-sweep` `{ok:true, sites:n, paused:p}`, sends no Telegram message, exit 0.
+Posts heartbeat `static-sweep` `{ok:true, sites:n, paused:p}` and sends no Telegram message.
+Exits 0 only after HTTP 2xx with a JSON `{recorded:true}` receipt. A missing or
+negative receipt makes the run fail.
 
 ### AC-03 — Some down: one Telegram message, heartbeat not ok (failed = sorted `site:<host>` list)
 One message `[static-sweep] 🔴 n of m sites down:` with up to 20 `status url` lines (and "+k more"); heartbeat `{ok:false, failed:n}` so the Worker alerts too; exit 1.

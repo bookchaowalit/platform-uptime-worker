@@ -7,7 +7,7 @@ import { HEARTBEATS } from '../src/targets';
 
 type Call = { url: string; method: string; body?: string };
 
-function fakeFetch(answer: (url: string, method: string) => number | 'error' | 'paused', calls: Call[] = [], inflight = { now: 0, max: 0 }) {
+function fakeFetch(answer: (url: string, method: string) => number | Response | 'error' | 'paused', calls: Call[] = [], inflight = { now: 0, max: 0 }) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -19,11 +19,12 @@ function fakeFetch(answer: (url: string, method: string) => number | 'error' | '
     const a = answer(url, method);
     if (a === 'error') throw new TypeError('fetch failed');
     if (a === 'paused') return new Response(null, { status: 503, headers: { 'x-vercel-error': 'DEPLOYMENT_PAUSED' } });
-    return new Response(null, { status: a });
+    return a instanceof Response ? a : new Response(null, { status: a });
   }) as typeof fetch;
 }
 
 const env: SweepEnv = { HEARTBEAT_TOKEN: 'hb', TELEGRAM_BOT_TOKEN: 'tg', TELEGRAM_CHAT_ID: '1' };
+const recorded = () => Response.json({ recorded: true });
 
 describe('SPEC-003 static sweep', () => {
   it('AC-01 HEAD below 400 is up; 405 falls back to GET; 404 is down', async () => {
@@ -45,7 +46,8 @@ describe('SPEC-003 static sweep', () => {
 
   it('AC-02 all up: heartbeat ok, no Telegram message, exit 0', async () => {
     const calls: Call[] = [];
-    const code = await runSweep({ sites: ['https://a/', 'https://b/'], env, fetch: fakeFetch(() => 200, calls), log: () => {} });
+    const fetch = fakeFetch((u) => u.includes('heartbeat') ? recorded() : 200, calls);
+    const code = await runSweep({ sites: ['https://a/', 'https://b/'], env, fetch, log: () => {} });
     expect(code).toBe(0);
     expect(calls.some((c) => c.url.includes('api.telegram.org'))).toBe(false);
     const hb = calls.find((c) => c.url.endsWith('/heartbeat/static-sweep'))!;
@@ -54,9 +56,12 @@ describe('SPEC-003 static sweep', () => {
 
   it('AC-03 some down: one Telegram message listing them, heartbeat not ok, exit 1', async () => {
     const calls: Call[] = [];
+    const logs: string[] = [];
     const sites = Array.from({ length: 25 }, (_, i) => `https://s${i}/`);
-    const code = await runSweep({ sites, env, fetch: fakeFetch((u) => (u.includes('api.telegram.org') || u.includes('heartbeat') ? 200 : 503), calls), log: () => {} });
+    const fetch = fakeFetch((u) => u.includes('api.telegram.org') ? Response.json({ ok: true }) : u.includes('heartbeat') ? recorded() : 503, calls);
+    const code = await runSweep({ sites, env, fetch, log: (line) => logs.push(line) });
     expect(code).toBe(1);
+    expect(logs).toContain('telegram: sent');
     const tg = calls.filter((c) => c.url.includes('api.telegram.org'));
     expect(tg).toHaveLength(1);
     const text = JSON.parse(tg[0].body!).text as string;
@@ -108,12 +113,31 @@ describe('SPEC-003 static sweep', () => {
     expect(await runSweep({ sites: ['https://a/'], env, fetch: unreachable, log: () => {} })).toBe(1);
   });
 
+  it.each([
+    ['a negative receipt', () => Response.json({ recorded: false })],
+    ['a malformed receipt', () => new Response('<html>unconfirmed</html>')],
+  ])('fails a healthy sweep on %s', async (_description, heartbeat) => {
+    const lines: string[] = [];
+    const fetch = fakeFetch((u) => u.includes('heartbeat') ? heartbeat() : 200);
+    expect(await runSweep({ sites: ['https://a/'], env, fetch, log: (line) => lines.push(line) })).toBe(1);
+    expect(lines).not.toContain('heartbeat: recorded');
+    expect(lines.some((line) => line.includes('not recorded'))).toBe(true);
+  });
+
   it('a failing Telegram call is logged, never thrown', async () => {
     const lines: string[] = [];
-    const f = fakeFetch((u) => (u.includes('api.telegram.org') ? 'error' : u.includes('heartbeat') ? 200 : 500));
+    const f = fakeFetch((u) => (u.includes('api.telegram.org') ? 'error' : u.includes('heartbeat') ? recorded() : 500));
     expect(await runSweep({ sites: ['https://a/'], env, fetch: f, log: (l) => lines.push(l) })).toBe(1);
     expect(lines.some((l) => l.includes('NOT sent'))).toBe(true);
     expect(lines.join('\n')).not.toContain('tg');
+  });
+
+  it('logs a Telegram rejection from the JSON body even on HTTP 200', async () => {
+    const lines: string[] = [];
+    const fetch = fakeFetch((u) => u.includes('api.telegram.org') ? Response.json({ ok: false }) : u.includes('heartbeat') ? recorded() : 503);
+    const code = await runSweep({ sites: ['https://a/'], env, fetch, log: (line) => lines.push(line) });
+    expect(code).toBe(1);
+    expect(lines).toContain('telegram: NOT sent (failed or not configured)');
   });
   it('releases every response body before the next site starts (Codex review)', async () => {
     let cancelled = 0;
@@ -130,7 +154,7 @@ describe('SPEC-003 static sweep', () => {
     expect(await checkSite('https://q/', fakeFetch(() => 503))).toEqual({ url: 'https://q/', status: 503, up: false });
     const calls: Call[] = [];
     const lines: string[] = [];
-    const answer = (u: string) => (u.includes('heartbeat') ? 200 : u.includes('paused') ? 'paused' : 200);
+    const answer = (u: string) => (u.includes('heartbeat') ? recorded() : u.includes('paused') ? 'paused' : 200);
     const code = await runSweep({ sites: ['https://a/', 'https://paused-1/', 'https://paused-2/'], env, fetch: fakeFetch(answer, calls), log: (l) => lines.push(l) });
     expect(code).toBe(0);
     expect(calls.some((c) => c.url.includes('api.telegram.org'))).toBe(false);
