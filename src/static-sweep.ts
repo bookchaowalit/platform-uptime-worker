@@ -19,9 +19,16 @@ export interface SiteResult {
   url: string;
   status: number; // 0 = network error or timeout
   up: boolean;
+  /** The owner paused the site on purpose (Vercel 503 with x-vercel-error: DEPLOYMENT_PAUSED). */
+  paused?: boolean;
 }
 
-async function once(url: string, method: string, fetchFn: typeof fetch): Promise<number> {
+interface Answer {
+  status: number;
+  paused: boolean;
+}
+
+async function once(url: string, method: string, fetchFn: typeof fetch): Promise<Answer> {
   const res = await fetchFn(url, {
     method,
     redirect: 'follow',
@@ -30,16 +37,19 @@ async function once(url: string, method: string, fetchFn: typeof fetch): Promise
   });
   // Release the body before the pool starts the next site: only the status matters here.
   await res.body?.cancel().catch(() => {});
-  return res.status;
+  const paused = res.status === 503 && res.headers.get('x-vercel-error') === 'DEPLOYMENT_PAUSED';
+  return { status: res.status, paused };
 }
 
-/** AC-01: HEAD, GET on 403/405/501, one retry on a network error; below 400 is up. */
+/** AC-01: HEAD, GET on 403/405/501, one retry on a network error; below 400 is up.
+ *  AC-07: a Vercel project paused on purpose is reported as paused, not down. */
 export async function checkSite(url: string, fetchFn: typeof fetch): Promise<SiteResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      let status = await once(url, 'HEAD', fetchFn);
-      if (status === 403 || status === 405 || status === 501) status = await once(url, 'GET', fetchFn);
-      return { url, status, up: status < 400 };
+      let a = await once(url, 'HEAD', fetchFn);
+      if (a.status === 403 || a.status === 405 || a.status === 501) a = await once(url, 'GET', fetchFn);
+      if (a.paused) return { url, status: a.status, up: false, paused: true };
+      return { url, status: a.status, up: a.status < 400 };
     } catch {
       // network error or timeout: retry once
     }
@@ -71,8 +81,9 @@ export interface SweepDeps {
 /** One sweep. Returns the exit code: 0 all up and recorded, 1 otherwise. */
 export async function runSweep({ sites, env, fetch: fetchFn, log }: SweepDeps): Promise<number> {
   const results = await pool(sites, CONCURRENCY, (u) => checkSite(u, fetchFn));
-  const down = results.filter((r) => !r.up);
-  log(`checked ${results.length} sites, ${down.length} down`);
+  const paused = results.filter((r) => r.paused);
+  const down = results.filter((r) => !r.up && !r.paused);
+  log(`checked ${results.length} sites, ${down.length} down, ${paused.length} paused`);
   let code = 0;
   if (down.length) {
     code = 1;
@@ -92,7 +103,11 @@ export async function runSweep({ sites, env, fetch: fetchFn, log }: SweepDeps): 
     const res = await fetchFn(env.HEARTBEAT_URL?.trim() || DEFAULT_HEARTBEAT, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(down.length ? { ok: false, failed: down.length, sites: results.length } : { ok: true, sites: results.length }),
+      body: JSON.stringify(
+        down.length
+          ? { ok: false, failed: down.length, sites: results.length, paused: paused.length }
+          : { ok: true, sites: results.length, paused: paused.length },
+      ),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
     log(res.ok ? 'heartbeat: recorded' : `heartbeat: HTTP ${res.status}, not recorded`);
