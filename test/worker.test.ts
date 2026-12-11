@@ -722,6 +722,20 @@ describe('scheduled', () => {
     await runCron('*/5 * * * *');
     expect(telegram.length).toBe(2);
   });
+
+  it("reminds once a day, in the 08:00 Bangkok hour, about jobs that are still failing (MON-01)", async () => {
+    vi.setSystemTime(new Date("2026-10-23T01:05:00Z"));
+    kv.store.set("hb:db-backup", JSON.stringify({ at: "2026-10-23T00:05:00Z", ok: false, detail: { ok: false, failed: ["x"] },
+      alerted: true, streak: 4 }));
+    await runCron("*/5 * * * *");
+    const reminders = () => telegram.filter((t) => t.includes("ยังไม่ผ่าน"));
+    expect(reminders()).toHaveLength(1);
+    expect(reminders()[0]).toContain("db-backup (ล้ม 4 รอบติด)");
+    expect(kv.store.get("hb-failed-reminder")).toBe("2026-10-23");
+    vi.setSystemTime(new Date("2026-10-23T01:10:00Z"));
+    await runCron("*/5 * * * *");
+    expect(reminders()).toHaveLength(1);
+  });
 });
 
 describe('with SENTRY_DSN set (real @sentry/cloudflare wrapper)', () => {

@@ -15,6 +15,8 @@ import {
   shardOfName,
   staleHeartbeats,
   jobsSummary,
+  failedReminder,
+  bangkokDay,
   staleTargets,
   targetsForShard,
   watchedShard,
@@ -321,5 +323,47 @@ describe('jobsSummary', () => {
       'failed-job': { at: '2026-11-17T11:00:00Z', ok: false },
     };
     expect(jobsSummary(specs, records, now)).toEqual({ total: 4, late: ['late-job', 'never'], failed: ['failed-job'] });
+  });
+});
+
+describe('failedReminder (MON-01)', () => {
+  const spec = HEARTBEATS.find((h) => h.job === 'db-backup')!;
+  // 2026-10-19T01:30Z is 08:30 in Bangkok.
+  const morning = (day: number) => new Date(Date.UTC(2026, 9, 19 + day, 1, 30));
+  const failing = (now: Date, streak = 3) => ({
+    'db-backup': { at: new Date(now.getTime() - 3_600_000).toISOString(), ok: false, streak, alerted: true },
+  });
+
+  it('uses the Bangkok date and hour', () => {
+    expect(bangkokDay(new Date('2026-10-18T17:30:00Z'))).toEqual({ date: '2026-10-19', hour: 0 });
+  });
+
+  it('lists a job that is still failing once in the 08:00 hour', () => {
+    const r = failedReminder([spec], failing(morning(0)), morning(0), null);
+    expect(r).toEqual({ date: '2026-10-19', line: '🔴 ยังไม่ผ่าน: db-backup (ล้ม 3 รอบติด)' });
+    // Already sent today: nothing more until tomorrow.
+    expect(failedReminder([spec], failing(morning(0)), morning(0), '2026-10-19')).toBeNull();
+  });
+
+  it('sends one reminder a day for a streak that lasts three days', () => {
+    let lastSent: string | null = null;
+    let sent = 0;
+    for (let day = 0; day < 3; day++) {
+      for (let tick = 0; tick < 288; tick++) {
+        const now = new Date(Date.UTC(2026, 9, 19 + day) + tick * 300_000);
+        const r = failedReminder([spec], failing(now), now, lastSent);
+        if (r) { sent++; lastSent = r.date; }
+      }
+    }
+    expect(sent).toBe(3);
+  });
+
+  it('stays quiet outside the hour, for ok jobs and for held streaks', () => {
+    const noon = new Date(Date.UTC(2026, 9, 19, 5, 0));
+    expect(failedReminder([spec], failing(noon), noon, null)).toBeNull();
+    const ok = { 'db-backup': { at: morning(0).toISOString(), ok: true } };
+    expect(failedReminder([spec], ok, morning(0), null)).toBeNull();
+    const held = { 'db-backup': { ...failing(morning(0))['db-backup'], held: true } };
+    expect(failedReminder([spec], held, morning(0), null)).toBeNull();
   });
 });
