@@ -230,6 +230,10 @@ export const HEARTBEATS: HeartbeatSpec[] = [
   // operations/platform/platform-config-backup/, user timer 02:10 local). Fails on a failed part or a count that
   // drops below 80 % of the night before. 50 h = two missed nights, as wsl-backup.
   { job: 'platform-config-backup', maxAgeHours: 50, since: '2026-12-10T20:00:00Z' },
+  // WSL: auto-repair of failed scheduled jobs (hub infra/scripts/agent/job_autorepair.py, user timer every 30 min,
+  // through job-heartbeat). ok:false is a failed run of the repair job itself (what it could not repair reaches the
+  // owner as its own alert). refreshHours 2 keeps KV writes low; 50 h = two missed days, as the other WSL timers.
+  { job: 'job-autorepair', maxAgeHours: 50, refreshHours: 2, since: '2026-12-13T12:00:00Z' },
   // Agency notifications (sales-crm services/crm-api agency_worker.py, Railway project agency-crm cron
   // `agency-notify`, every 30 min): ok:false names the failed delivery (deliver:<code>) or setup error. Two failed
   // runs in a row before the first alert; an ok run refreshes every 2 h (KV budget), so a stopped cron alerts
