@@ -145,6 +145,8 @@ const ALL_TARGETS: Target[] = [
   // Ventures and tools
   { name: 'crm-api (income-pipeline)', url: railway('crm-api-production-19fd'), group: 'own' },
   { name: 'crm-api (agency-crm)', url: railway('crm-api-production-a7e0'), group: 'own' },
+  { name: 'thai-business-api', url: railway('api-production-9ca2d88b'), group: 'own' }, // 2026-12-17, online since 2026-12-17
+  { name: 'owner-web', url: 'https://solo-web-one.vercel.app/api/health', group: 'own' }, // 2026-12-17, solo-web
   { name: 'book-job-data-api', url: railway('book-job-data-api-production', '/healthz'), group: 'own' },
   { name: 'awesome-web', url: railway('awesome-web-production'), group: 'own' },
   // awesome-api has no public domain and the web's own /health answers without it; the web's Caddy
