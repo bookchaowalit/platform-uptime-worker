@@ -49,7 +49,7 @@ const railway = (host: string, path = '/health') => `https://${host}.up.railway.
 // of them awake (and billed) around the clock. They are probed once an hour instead: a check wakes
 // the service, which then sleeps again.
 // Railway services that sleep but are reached on a custom domain instead of *.up.railway.app.
-export const RAILWAY_CUSTOM_DOMAINS = ['gateway.bookchaowalit.com'];
+export const RAILWAY_CUSTOM_DOMAINS = ['gateway.bookchaowalit.com', 'minutes.bookchaowalit.com'];
 
 const SLEEPS = new Set([
   'finance-accounts-api', 'transactions-api', 'budgets-api', 'cash-flow-api', 'reconciliations-api',
@@ -145,7 +145,7 @@ const ALL_TARGETS: Target[] = [
   // Ventures and tools
   { name: 'crm-api (income-pipeline)', url: railway('crm-api-production-19fd'), group: 'own' },
   { name: 'crm-api (agency-crm)', url: railway('crm-api-production-a7e0'), group: 'own' },
-  { name: 'thai-business-api', url: railway('api-production-9ca2d88b'), group: 'own' }, // 2026-12-17, online since 2026-12-17
+  { name: 'thai-business-api', url: 'https://thaiapi.bookchaowalit.com/health', group: 'own' }, // 2026-12-17, online since 2026-12-17
   { name: 'owner-web', url: 'https://solo-web-one.vercel.app/api/health', group: 'own' }, // 2026-12-17, solo-web
   { name: 'book-job-data-api', url: railway('book-job-data-api-production', '/healthz'), group: 'own' },
   { name: 'awesome-web', url: railway('awesome-web-production'), group: 'own' },
@@ -154,7 +154,7 @@ const ALL_TARGETS: Target[] = [
   // 2026-11-29 audit).
   { name: 'awesome-api', url: railway('awesome-web-production', '/health/api'), group: 'own' },
   // Meeting Minutes (bookchaowalit-ai/meeting-minutes): Railway serverless, so probed hourly.
-  { name: 'meeting-minutes-api', url: railway('meeting-minutes-api-production', '/healthz'), group: 'own' },
+  { name: 'meeting-minutes-api', url: 'https://minutes.bookchaowalit.com/healthz', group: 'own' },
   // Meta share-to-Telegram capture webhook (data-lake-pipelines workers/meta-capture).
   { name: 'meta-capture', url: 'https://meta-capture.bookchaowalit.workers.dev/health', group: 'own' },
   // AI gateway media worker (platform-ai-gateway-api workers/media-worker, SPEC-003).
