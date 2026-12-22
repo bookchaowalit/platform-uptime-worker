@@ -147,6 +147,9 @@ const ALL_TARGETS: Target[] = [
   { name: 'crm-api (agency-crm)', url: railway('crm-api-production-a7e0'), group: 'own' },
   { name: 'thai-business-api', url: 'https://thaiapi.bookchaowalit.com/health', group: 'own' }, // 2026-12-17, online since 2026-12-17
   { name: 'owner-web', url: 'https://solo-web-one.vercel.app/api/health', group: 'own' }, // 2026-12-17, solo-web
+  // สวนกลาง (juristic-office app), production: the API's health check and a page of the web that reads no data.
+  { name: 'suanklang-api', url: railway('web-production-24c5e1cc', '/healthz'), group: 'own' },
+  { name: 'suanklang-web', url: 'https://suanklang-app.bookchaowalit.com/privacy', group: 'own' },
   { name: 'book-job-data-api', url: railway('book-job-data-api-production', '/healthz'), group: 'own' },
   { name: 'awesome-web', url: railway('awesome-web-production'), group: 'own' },
   // awesome-api has no public domain and the web's own /health answers without it; the web's Caddy
