@@ -28,7 +28,7 @@ const texts = (o: Record<string, unknown>, keys: string[]): boolean => keys.ever
 function isRun(r: unknown): boolean {
   if (!isObject(r) || !['run_id', 'state', 'host'].every((k) => typeof r[k] === 'string') || !texts(r, STRINGS)) return false;
   if (!NUMBERS.every((k) => absent(r[k]) || Number.isFinite(r[k]))) return false;
-  if (!absent(r.task_number) && !Number.isInteger(r.task_number)) return false;
+  if (!absent(r.task_number) && !Number.isSafeInteger(r.task_number)) return false;
   if (!absent(r.hidden) && typeof r.hidden !== 'boolean') return false;
   const { remote, pr_now: pr, fallbacks } = r;
   if (!absent(remote) && !(isObject(remote) && texts(remote, ['why', 'session_id', 'url'])
@@ -37,12 +37,14 @@ function isRun(r: unknown): boolean {
   return absent(fallbacks) || (Array.isArray(fallbacks) && fallbacks.every((f) => isObject(f) && texts(f, ['from', 'to', 'why'])));
 }
 
-/** Whether a report may replace the stored one now: newer by the interval, and not from the future (which would
- *  let the next ones through too early, or lock them out). */
+/** Whether a report comes too early after the stored one, by this worker's own clock (`received_at`), so no sender
+ *  can use up the writes; an older report never replaces a newer one. (Two at the very same moment can both pass:
+ *  there is one sender, and it sends one at a time.) */
 export function agentRunsTooSoon(generated: number, stored: string | null, now: number): boolean {
   if (generated > now + AGENT_RUNS_EVERY_SECONDS) return true;
   if (stored === null) return false;
-  return generated < (JSON.parse(stored) as { generated: number }).generated + AGENT_RUNS_EVERY_SECONDS;
+  const last = JSON.parse(stored) as { generated: number; received_at?: number };
+  return generated < last.generated || now < (last.received_at ?? 0) + AGENT_RUNS_EVERY_SECONDS;
 }
 
 /** Why the report is refused, or null when it has the contract's shape. */

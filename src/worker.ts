@@ -260,10 +260,11 @@ async function handleAgentRuns(request: Request, env: Env): Promise<Response> {
   const problem = agentRunsProblem(body);
   if (problem) return answer({ error: problem }, 400);
   const { generated } = body as { generated: number };
-  if (agentRunsTooSoon(generated, await env.MONITOR_KV.get(AGENT_RUNS_KEY), Date.now() / 1000)) {
+  const now = Date.now() / 1000;
+  if (agentRunsTooSoon(generated, await env.MONITOR_KV.get(AGENT_RUNS_KEY), now)) {
     return answer({ error: 'Too soon after the last report' }, 429);
   }
-  const recorded = await putRetry(env, AGENT_RUNS_KEY, JSON.stringify(body), { expirationTtl: AGENT_RUNS_TTL_SECONDS });
+  const recorded = await putRetry(env, AGENT_RUNS_KEY, JSON.stringify({ ...(body as object), received_at: now }), { expirationTtl: AGENT_RUNS_TTL_SECONDS });
   return answer({ recorded }, recorded ? 200 : 503);
 }
 
