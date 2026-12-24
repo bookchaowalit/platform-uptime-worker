@@ -949,7 +949,7 @@ describe('with SENTRY_DSN set (real @sentry/cloudflare wrapper)', () => {
 
 describe('/agent-runs', () => {
   const report = {
-    schema: 'solo-empire.agent-run.v1',
+    schema: 'solo-empire.agent-run-report.v1',
     generated: 1_798_000_000,
     states: ['working'],
     hosts: [{ host: 'wsl', read: true, note: '', providers: [] }],
@@ -987,6 +987,7 @@ describe('/agent-runs', () => {
   it('refuses a body of another shape or size and keeps the last good one', async () => {
     await post(report);
     const bad = ['not json', [], { ...report, schema: 'v2' }, { ...report, generated: 'now' }, { ...report, hosts: [{}] },
+      { ...report, hosts: [{ host: 'mac', read: false }] }, { ...report, states: undefined },
       { ...report, runs: [{ run_id: 1 }] }, { ...report, runs: Array(101).fill(report.runs[0]) }];
     for (const body of bad) expect((await post(body)).status).toBe(400);
     expect((await post({ ...report, note: 'x'.repeat(300_000) })).status).toBe(413);
