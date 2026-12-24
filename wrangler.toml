@@ -2,7 +2,9 @@ name = "solo-empire-monitor"
 main = "src/worker.ts"
 compatibility_date = "2026-10-01"
 # @sentry/cloudflare imports node:async_hooks (AsyncLocalStorage); nodejs_als exposes only that module.
-compatibility_flags = ["nodejs_als"]
+# global_fetch_strictly_public: without it Cloudflare answers 404 (error 1042) when this Worker probes
+# another Worker of the same account on workers.dev, and healthy services are reported down.
+compatibility_flags = ["nodejs_als", "global_fetch_strictly_public"]
 account_id = "98e152b05e32b75612ee03e955913ee2"
 
 # Public at https://monitor.bookchaowalit.com (Worker custom domain, 2026-11-04). The workers.dev
