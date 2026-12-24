@@ -150,6 +150,8 @@ const ALL_TARGETS: Target[] = [
   // สวนกลาง (juristic-office app), production: the API's health check and a page of the web that reads no data.
   { name: 'suanklang-api', url: railway('web-production-24c5e1cc', '/healthz'), group: 'own' },
   { name: 'suanklang-web', url: 'https://suanklang-app.bookchaowalit.com/privacy', group: 'own' },
+  // โพสต์ถึงขาย (marketing-social-studio-web): /healthz answers 503 when its database is down.
+  { name: 'social-studio', url: railway('web-production-d058dc53', '/healthz'), group: 'own' },
   { name: 'book-job-data-api', url: railway('book-job-data-api-production', '/healthz'), group: 'own' },
   { name: 'awesome-web', url: railway('awesome-web-production'), group: 'own' },
   // awesome-api has no public domain and the web's own /health answers without it; the web's Caddy
