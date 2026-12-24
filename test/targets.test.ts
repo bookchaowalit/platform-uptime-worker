@@ -115,7 +115,7 @@ describe('HEARTBEATS', () => {
   });
 
   it('watches the nightly database backups with a 26 hour window', () => {
-    for (const job of ['db-backup', 'db-backup-teeparinwat']) {
+    for (const job of ['db-backup', 'db-backup-teeparinwat', 'db-backup-social-studio']) {
       expect(HEARTBEATS.find((h) => h.job === job)?.maxAgeHours).toBe(26);
     }
   });
