@@ -192,6 +192,7 @@ export const SLEEPING_TARGET_NAMES = SLEEPS;
 export const HEARTBEATS: HeartbeatSpec[] = [
   'db-backup',
   'db-backup-teeparinwat',
+  'db-backup-social-studio',
 ].map((job) => ({ job, maxAgeHours: 26 } as HeartbeatSpec)).concat([
   // Weekly automation-token rotation (platform-empire token-rotate cron, Sundays). 8 days =
   // one missed run plus a day; tokens live 30 days and rotate 10 days early, so an alert comes
