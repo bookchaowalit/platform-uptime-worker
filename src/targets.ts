@@ -152,6 +152,8 @@ const ALL_TARGETS: Target[] = [
   { name: 'suanklang-web', url: 'https://suanklang-app.bookchaowalit.com/privacy', group: 'own' },
   // โพสต์ถึงขาย (marketing-social-studio-web): /healthz answers 503 when its database is down.
   { name: 'social-studio', url: 'https://posttosale.bookchaowalit.com/healthz', group: 'own' },
+  // CoAgent LINE bot (realestate-property-scraper, property/coagent): liveness only.
+  { name: 'coagent-line', url: railway('coagent-line-production', '/health'), group: 'own' },
   { name: 'book-job-data-api', url: railway('book-job-data-api-production', '/healthz'), group: 'own' },
   { name: 'awesome-web', url: railway('awesome-web-production'), group: 'own' },
   // awesome-api has no public domain and the web's own /health answers without it; the web's Caddy
