@@ -988,10 +988,27 @@ describe('/agent-runs', () => {
     await post(report);
     const bad = ['not json', [], { ...report, schema: 'v2' }, { ...report, generated: 'now' }, { ...report, hosts: [{}] },
       { ...report, hosts: [{ host: 'mac', read: false }] }, { ...report, states: undefined },
+      ...[{ task_number: 1.5 }, { title: 1 }, { created: 'now' }, { remote: [] }, { remote: { url: 1 } }, { pr_now: { ci: 1 } },
+        { fallbacks: [1] }, { hidden: 'yes' }].map((more) => ({ ...report, runs: [{ ...report.runs[0], ...more }] })),
       { ...report, runs: [{ run_id: 1 }] }, { ...report, runs: Array(101).fill(report.runs[0]) }];
     for (const body of bad) expect((await post(body)).status).toBe(400);
     expect((await post({ ...report, note: 'x'.repeat(300_000) })).status).toBe(413);
     expect(await (await get(MONITOR_TOKEN)).json()).toEqual(report);
+  });
+
+  it('takes missing, null and later added fields of a run', async () => {
+    const run = { ...report.runs[0], task_number: null, remote: null, pr_now: null, fallbacks: [], ended: null, added_later: { x: 1 } };
+    expect((await post({ ...report, runs: [run] })).status).toBe(200);
+  });
+
+  it('leaves the write budget to the checks when reports come too often', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const at = async (generated: number) => (await post({ ...report, generated })).status;
+    expect(await at(now + 3600)).toBe(429);
+    expect(await at(now - 600)).toBe(200);
+    for (const again of [now - 600, now - 400, now - 9000]) expect(await at(again)).toBe(429);
+    expect(await at(now - 300)).toBe(200);
+    expect(kv.puts.length).toBe(2);
   });
 
   it('says when the report could not be stored', async () => {
