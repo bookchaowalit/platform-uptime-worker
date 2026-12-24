@@ -946,3 +946,79 @@ describe('with SENTRY_DSN set (real @sentry/cloudflare wrapper)', () => {
     expect(probed.filter((u) => u.includes('sentry.io'))).toEqual([]);
   });
 });
+
+describe('/agent-runs', () => {
+  const report = {
+    schema: 'solo-empire.agent-run-report.v1',
+    generated: 1_798_000_000,
+    states: ['working'],
+    hosts: [{ host: 'wsl', read: true, note: '', providers: [] }],
+    runs: [{ run_id: 'wsl-20261224t163213-1-abcd', state: 'working', host: 'wsl', repo: 'o/private' }],
+  };
+  const as = (who?: string): Record<string, string> => (who ? { Authorization: ['Bearer', who].join(' ') } : {});
+  const call = (init: RequestInit, env = makeEnv()) =>
+    worker.fetch!(new Request(`${ORIGIN}/agent-runs`, init) as never, env, {} as never) as Promise<Response>;
+  const post = (body: unknown, who = HEARTBEAT_TOKEN) =>
+    call({ method: 'POST', headers: as(who), body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const get = (who?: string, env = makeEnv()) => call({ headers: as(who) }, env);
+
+  it('gives the latest report to the holder of the monitor token only', async () => {
+    expect((await get(MONITOR_TOKEN)).status).toBe(404);
+    expect((await post(report)).status).toBe(200);
+    const read = await get(MONITOR_TOKEN);
+    expect(read.status).toBe(200);
+    expect(read.headers.get('Cache-Control')).toBe('no-store');
+    expect(await read.json()).toEqual({ ...report, received_at: expect.any(Number) });
+    for (const who of [undefined, 'wrong', HEARTBEAT_TOKEN]) {
+      const refused = await get(who);
+      expect(refused.status).toBe(401);
+      expect(await refused.text()).not.toContain('private');
+    }
+    expect((await get(undefined, makeEnv({ MONITOR_TOKEN: undefined }))).status).toBe(503);
+    expect((await call({ method: 'DELETE', headers: as(MONITOR_TOKEN) })).status).toBe(405);
+  });
+
+  it('takes a report from the reporting machine only', async () => {
+    expect((await post(report, MONITOR_TOKEN)).status).toBe(401);
+    expect((await post(report, 'wrong')).status).toBe(401);
+    expect(kv.puts).toEqual([]);
+  });
+
+  it('refuses a body of another shape or size and keeps the last good one', async () => {
+    await post(report);
+    const bad = ['not json', [], { ...report, schema: 'v2' }, { ...report, generated: 'now' }, { ...report, hosts: [{}] },
+      { ...report, hosts: [{ host: 'mac', read: false }] }, { ...report, states: undefined },
+      ...[{ task_number: 1.5 }, { task_number: 1e20 }, { title: 1 }, { created: 'now' }, { remote: [] }, { remote: { url: 1 } }, { pr_now: { ci: 1 } },
+        { fallbacks: [1] }, { hidden: 'yes' }].map((more) => ({ ...report, runs: [{ ...report.runs[0], ...more }] })),
+      { ...report, runs: [{ run_id: 1 }] }, { ...report, runs: Array(101).fill(report.runs[0]) }];
+    for (const body of bad) expect((await post(body)).status).toBe(400);
+    expect((await post({ ...report, note: 'x'.repeat(300_000) })).status).toBe(413);
+    expect(await (await get(MONITOR_TOKEN)).json()).toEqual({ ...report, received_at: expect.any(Number) });
+  });
+
+  it('takes missing, null and later added fields of a run', async () => {
+    const run = { ...report.runs[0], task_number: null, remote: null, pr_now: null, fallbacks: [], ended: null, added_later: { x: 1 } };
+    expect((await post({ ...report, runs: [run] })).status).toBe(200);
+  });
+
+  it('leaves the write budget to the checks when reports come too often', async () => {
+    const start = Math.floor(Date.now() / 1000);
+    const at = async (generated: number) => (await post({ ...report, generated })).status;
+    expect(await at(start + 3600)).toBe(429);
+    expect(await at(start - 9000)).toBe(200);
+    // whatever time the sender writes on it
+    for (const again of [start - 8000, start - 600, start]) expect(await at(again)).toBe(429);
+    expect(kv.puts.length).toBe(1);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((start + 301) * 1000);
+    expect(await at(start - 9001)).toBe(429); // older than the stored one
+    expect(await at(start)).toBe(200);
+    clock.mockRestore();
+  });
+
+  it('says when the report could not be stored', async () => {
+    kv.put = async () => {
+      throw new Error('429');
+    };
+    expect((await post(report)).status).toBe(503);
+  });
+});
