@@ -35,6 +35,10 @@ Cloudflare Worker that monitors your services 24/7 on the **free tier**.
 - A successful heartbeat with a newer `bronze_snapshot.observed_at` or `snapshot_date` persists immediately.
   Repeated evidence can reuse the existing record during the write grace, and an older Bronze observation
   preserves the newer stored success.
+- `/agent-runs`: the AI agent runs of the owner's machines (run record contract v1 of the hub), for Empire Monitor.
+  `POST` with `HEARTBEAT_TOKEN` replaces the report (256 KB, 100 runs at most); `GET` with `MONITOR_TOKEN` reads it.
+  It is never public and starts nothing. WSL sends it when something changed, at most every 10 minutes, and once an
+  hour otherwise: at most 144 KV writes a day, usually far fewer.
 - `/check?shard=0|1` (token-protected) probes one shard right away and reports, read-only: it never writes state or sends alerts.
 - Each shard stores only the targets it owns, and `/status` reads every target from its own shard,
   with `stale: true` when the last probe is older than 30 minutes (2.5 hours for sleeping services).

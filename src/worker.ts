@@ -37,6 +37,7 @@ import { STATUS_PAGE, STATUS_PAGE_HEADERS } from './status-page';
 import { maybeGatewayReport, REPORT_CRON } from './gateway-report';
 import { sendBackup, type BackupEnv } from './backup.ts';
 import { responseHasReceipt } from './receipt.ts';
+import { AGENT_RUNS_KEY, AGENT_RUNS_MAX_BYTES, AGENT_RUNS_TTL_SECONDS, agentRunsProblem, readLimited } from './agent-runs';
 
 export interface Env extends BackupEnv {
   MONITOR_KV: KVNamespace;
@@ -161,6 +162,7 @@ const handler: WorkerHandler<Env> = {
     if (url.pathname === '/status') return handleStatus(request, env);
     if (url.pathname === '/check') return handleManualCheck(request, env);
     if (url.pathname.startsWith('/heartbeat/')) return handleHeartbeat(request, env, url);
+    if (url.pathname === '/agent-runs') return handleAgentRuns(request, env);
     if (url.pathname === '/') return new Response(STATUS_PAGE, { headers: STATUS_PAGE_HEADERS });
     return new Response('Not found', { status: 404 });
   },
@@ -231,6 +233,34 @@ async function handleStatus(request: Request, env: Env): Promise<Response> {
   response.headers.set('Cache-Control', `public, max-age=${PUBLIC_STATUS_CACHE_SECONDS}`);
   await caches.default.put(cacheKey, response.clone());
   return response;
+}
+
+/** POST (the reporting machine, HEARTBEAT_TOKEN) keeps the latest report; GET (the app, MONITOR_TOKEN) reads it.
+ *  Never public: a run names private repositories. */
+async function handleAgentRuns(request: Request, env: Env): Promise<Response> {
+  const headers = { 'Cache-Control': 'no-store' };
+  const answer = (body: unknown, status = 200) => Response.json(body, { status, headers });
+  if (request.method !== 'GET' && request.method !== 'POST') return answer({ error: 'Use GET or POST' }, 405);
+  const token = request.method === 'POST' ? env.HEARTBEAT_TOKEN : env.MONITOR_TOKEN;
+  if (!token?.trim()) return answer({ error: 'Agent runs are disabled' }, 503);
+  if (!authorized(request, token)) return answer({ error: 'Unauthorized' }, 401);
+  if (request.method === 'GET') {
+    const stored = await env.MONITOR_KV.get(AGENT_RUNS_KEY);
+    if (stored === null) return answer({ error: 'No report yet' }, 404);
+    return new Response(stored, { headers: { ...headers, 'Content-Type': 'application/json' } });
+  }
+  const text = await readLimited(request, AGENT_RUNS_MAX_BYTES);
+  if (text === null) return answer({ error: 'Report too large' }, 413);
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return answer({ error: 'Invalid JSON' }, 400);
+  }
+  const problem = agentRunsProblem(body);
+  if (problem) return answer({ error: problem }, 400);
+  const recorded = await putRetry(env, AGENT_RUNS_KEY, JSON.stringify(body), { expirationTtl: AGENT_RUNS_TTL_SECONDS });
+  return answer({ recorded }, recorded ? 200 : 503);
 }
 
 async function handleManualCheck(request: Request, env: Env): Promise<Response> {
