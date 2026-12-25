@@ -32,7 +32,7 @@ is enough for sites that change only when someone deploys them.
 ## 3. Behaviour
 
 ### AC-01 — A site is up when it answers below 400 after redirects
-HEAD first; on 403/405/501 retry with GET. A network error or timeout (15 s) is retried once. 4xx/5xx after that is down.
+HEAD first; on 403/404/405/501 retry with GET. A network error or timeout (15 s) is retried once. 4xx/5xx after that is down.
 
 ### AC-02 — All up: heartbeat ok, no message
 Posts heartbeat `static-sweep` `{ok:true, sites:n, paused:p}` and sends no Telegram message.

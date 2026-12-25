@@ -93,6 +93,11 @@ describe('SPEC-003 static sweep', () => {
     for (const u of STATIC_SITES) expect(u).toMatch(/^https:\/\/[^/]+.*\/$/);
   });
 
+  it('AC-01 a page that answers 404 to HEAD only is up', async () => {
+    const f = (async (_u: string, init: RequestInit) => new Response(null, { status: init.method === 'HEAD' ? 404 : 200 })) as unknown as typeof fetch;
+    expect(await checkSite('https://a/health', f)).toMatchObject({ up: true, status: 200 });
+  });
+
   it('AC-08 the sites found by the daily comparison are unique plain https URLs', () => {
     expect(new Set(NEW_SITES).size).toBe(NEW_SITES.length);
     for (const u of NEW_SITES) expect(u).toMatch(/^https:\/\/[a-z0-9.-]+\/[\w/-]*$/);
