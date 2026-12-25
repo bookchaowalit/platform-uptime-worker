@@ -150,6 +150,11 @@ const ALL_TARGETS: Target[] = [
   // สวนกลาง (juristic-office app), production: the API's health check and a page of the web that reads no data.
   { name: 'suanklang-api', url: railway('web-production-24c5e1cc', '/healthz'), group: 'own' },
   { name: 'suanklang-web', url: 'https://suanklang-app.bookchaowalit.com/privacy', group: 'own' },
+  // Its sales page and the residents' web are separate Vercel projects.
+  { name: 'suanklang-site', url: 'https://suanklang.bookchaowalit.com', group: 'own' },
+  { name: 'suanklang-resident', url: 'https://suanklang-web.bookchaowalit.com/login', group: 'own' },
+  // แยกชิ้น (ERP modules for sale): the free trial.
+  { name: 'yaekchin', url: 'https://yaekchin.bookchaowalit.com', group: 'own' },
   // โพสต์ถึงขาย (marketing-social-studio-web): /healthz answers 503 when its database is down.
   { name: 'social-studio', url: 'https://posttosale.bookchaowalit.com/healthz', group: 'own' },
   // CoAgent LINE bot (realestate-property-scraper, property/coagent): liveness only.
