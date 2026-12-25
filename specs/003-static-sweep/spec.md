@@ -32,7 +32,7 @@ is enough for sites that change only when someone deploys them.
 ## 3. Behaviour
 
 ### AC-01 — A site is up when it answers below 400 after redirects
-HEAD first; on 403/405/501 retry with GET. A network error or timeout (15 s) is retried once. 4xx/5xx after that is down.
+HEAD first; on 403/404/405/501 retry with GET. A network error or timeout (15 s) is retried once. 4xx/5xx after that is down.
 
 ### AC-02 — All up: heartbeat ok, no message
 Posts heartbeat `static-sweep` `{ok:true, sites:n, paused:p}` and sends no Telegram message.
@@ -53,6 +53,9 @@ At most 8 requests in flight.
 
 ### AC-07 — A site paused on purpose is not down
 A `503` with `x-vercel-error: DEPLOYMENT_PAUSED` (the owner paused the Vercel project) counts as paused: it is not in the down list, sends no Telegram message and does not make the heartbeat not ok. The log line and heartbeat give the paused count. Any other 503 is still down.
+
+### AC-08 — New sites are swept too
+The sweep also checks `src/new-sites.ts`, each address once: live sites that no list here had yet. `infra/scripts/agent/site_watch.py` in bookchaowalit-empire writes that file every day through a pull request; it may be empty.
 
 ## 4. Rollback
 

@@ -43,13 +43,13 @@ async function once(url: string, method: string, fetchFn: typeof fetch): Promise
   return { status: res.status, paused };
 }
 
-/** AC-01: HEAD, GET on 403/405/501, one retry on a network error; below 400 is up.
+/** AC-01: HEAD, GET on 403/404/405/501, one retry on a network error; below 400 is up.
  *  AC-07: a Vercel project paused on purpose is reported as paused, not down. */
 export async function checkSite(url: string, fetchFn: typeof fetch): Promise<SiteResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       let a = await once(url, 'HEAD', fetchFn);
-      if (a.status === 403 || a.status === 405 || a.status === 501) a = await once(url, 'GET', fetchFn);
+      if ([403, 404, 405, 501].includes(a.status)) a = await once(url, 'GET', fetchFn);
       if (a.paused) return { url, status: a.status, up: false, paused: true };
       return { url, status: a.status, up: a.status < 400 };
     } catch {
