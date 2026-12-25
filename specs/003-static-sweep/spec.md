@@ -54,6 +54,9 @@ At most 8 requests in flight.
 ### AC-07 — A site paused on purpose is not down
 A `503` with `x-vercel-error: DEPLOYMENT_PAUSED` (the owner paused the Vercel project) counts as paused: it is not in the down list, sends no Telegram message and does not make the heartbeat not ok. The log line and heartbeat give the paused count. Any other 503 is still down.
 
+### AC-08 — New sites are swept too
+The sweep also checks `src/new-sites.ts`, each address once: live sites that no list here had yet. `infra/scripts/agent/site_watch.py` in bookchaowalit-empire writes that file every day through a pull request; it may be empty.
+
 ## 4. Rollback
 
 Disable the workflow (`gh workflow disable static-sweep.yml`) and drop the heartbeat entry.
