@@ -157,6 +157,8 @@ const ALL_TARGETS: Target[] = [
   { name: 'yaekchin', url: 'https://yaekchin.bookchaowalit.com', group: 'own' },
   // โพสต์ถึงขาย (marketing-social-studio-web): /healthz answers 503 when its database is down.
   { name: 'social-studio', url: 'https://posttosale.bookchaowalit.com/healthz', group: 'own' },
+  // Its post sender: 503 when the sender stopped for a minute or a due post waits over 10 minutes.
+  { name: 'social-studio-sender', url: 'https://posttosale.bookchaowalit.com/healthz/worker', group: 'own' },
   // CoAgent LINE bot (realestate-property-scraper, property/coagent): liveness only.
   { name: 'coagent-line', url: railway('coagent-line-production', '/health'), group: 'own' },
   { name: 'book-job-data-api', url: railway('book-job-data-api-production', '/healthz'), group: 'own' },
