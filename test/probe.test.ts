@@ -39,6 +39,28 @@ describe('probeTarget without a JSON check', () => {
     });
     expect(await probeTarget(plain, fetchFn)).toMatchObject({ ok: false, error: 'timeout after 10s' });
   });
+
+  it('gives a sleeping service longer to start, and asks it once', async () => {
+    const limit = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const awake = run(plain, json({}));
+      await awake.result;
+      expect(limit).toHaveBeenLastCalledWith(10_000);
+      const asleep = run({ ...plain, sleeps: true }, json({}));
+      expect(await asleep.result).toMatchObject({ ok: true });
+      expect(limit).toHaveBeenLastCalledWith(40_000);
+      expect(asleep.fetchFn).toHaveBeenCalledTimes(1);
+    } finally {
+      limit.mockRestore();
+    }
+  });
+
+  it('names the longer limit when a sleeping service never answers', async () => {
+    const fetchFn = vi.fn(async () => {
+      throw Object.assign(new Error('aborted'), { name: 'TimeoutError' });
+    });
+    expect(await probeTarget({ ...plain, sleeps: true }, fetchFn)).toMatchObject({ ok: false, error: 'timeout after 40s' });
+  });
 });
 
 describe('probeTarget with a JSON check', () => {
