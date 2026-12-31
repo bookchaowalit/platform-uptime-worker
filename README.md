@@ -18,6 +18,7 @@ Cloudflare Worker that monitors your services 24/7 on the **free tier**.
   free plan's 50-subrequest limit.
 - The 31 services that use Railway "sleep when idle" are probed once an hour (a 5-minute probe would
   keep them awake and billed all the time), so an outage there is reported within about 2 hours.
+  Each gets 40 seconds to answer instead of 10, because a sleeping service first has to start.
   Everything else is probed every 5 minutes.
 - Telegram alert when a target fails twice in a row (about 10 minutes), a reminder every 6 hours
   while it stays down, and a recovery message.

@@ -426,6 +426,12 @@ function durationText(fromIso: string | undefined, now: Date): string {
 }
 
 export const PROBE_TIMEOUT_MS = 10_000;
+/**
+ * A sleeping service first has to start its container, which was measured at 18 s (intake-api,
+ * 2026-12-31): with the normal limit every hourly probe of it failed. A longer wait, not a second
+ * probe, keeps the shard inside its subrequest budget.
+ */
+export const SLEEPING_PROBE_TIMEOUT_MS = 40_000;
 const DEFAULT_RETRY_AFTER_MS = 8_000;
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -440,11 +446,12 @@ export async function probeTarget(
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<CheckResult> {
   const start = Date.now();
+  const timeoutMs = target.sleeps ? SLEEPING_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS;
   const get = () =>
     fetchFn(target.url, {
       method: 'GET',
       redirect: 'follow',
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: { 'User-Agent': 'SoloEmpireMonitor/2.0' },
     });
   const down = (error: string): CheckResult => ({ name: target.name, ok: false, latency: Date.now() - start, error });
@@ -471,7 +478,7 @@ export async function probeTarget(
     return { name: target.name, ok: true, latency: Date.now() - start };
   } catch (error) {
     return down(
-      error instanceof Error ? (error.name === 'TimeoutError' ? `timeout after ${PROBE_TIMEOUT_MS / 1000}s` : error.message) : 'unknown error',
+      error instanceof Error ? (error.name === 'TimeoutError' ? `timeout after ${timeoutMs / 1000}s` : error.message) : 'unknown error',
     );
   }
 }
