@@ -66,7 +66,8 @@ const SLEEPS = new Set([
 const ALL_TARGETS: Target[] = [
   // Platform
   { name: 'tasks-api', url: railway('tasks-api-production-4785'), group: 'own' },
-  { name: 'identity-api', url: railway('identity-api-production-fad1'), group: 'own' },
+  // By the address programs use; it can point at the home standby (platform-infra-kit home-standby).
+  { name: 'identity-api', url: 'https://identity.bookchaowalit.com/health', group: 'own' },
   { name: 'ai-gateway', url: 'https://api.bookchaowalit.com/healthz', group: 'own' },
   { name: 'checkin-worker', url: 'https://solo-empire-checkin.bookchaowalit.workers.dev/health', group: 'own' },
   // Signed inbound webhooks (platform-webhooks-worker, Stripe receiver; live 2026-10-23).
