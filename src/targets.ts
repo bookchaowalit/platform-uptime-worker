@@ -94,7 +94,7 @@ const ALL_TARGETS: Target[] = [
   },
   // empire-mcp is left out until it is deployed: the Railway service exists but has never
   // run (platform-empire docs/runbooks/remote-mcp.md), so its domain answers "Application not found".
-  { name: 'ai-usage-display', url: railway('ai-usage-display-production'), group: 'own' },
+  { name: 'ai-usage-display', url: 'https://board.bookchaowalit.com/health', group: 'own' },
   // Finance
   { name: 'finance-accounts-api', url: railway('finance-accounts-api-production'), group: 'own' },
   { name: 'transactions-api', url: railway('transactions-api-production-4078'), group: 'own' },
